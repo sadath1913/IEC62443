@@ -1,0 +1,29 @@
+# Security note (Oct 2026): Django 4.2 reached end of life in April 2026 and the previous pins (Django 4.2.7,
+# DRF 3.14.0, cryptography 47.0.0) had 99 known advisories (pip-audit). This set is audited clean; re-run
+#   pip-audit -r requirements.txt     regularly (e.g. in CI).
+Django==5.2.18
+djangorestframework==3.18.3
+django-cors-headers==4.9.0
+
+# Password hashing — Argon2id (preferred) with bcrypt fallback
+argon2-cffi==23.1.0
+bcrypt==4.1.2
+
+# PostgreSQL driver (used when DB_ENGINE=postgres)
+psycopg2-binary==2.9.10
+
+# Excel (.xlsx) parsing for checklist-type bulk import
+openpyxl==3.1.5
+
+# Redis caching (maintained Django backend) + Celery broker support
+redis==5.0.8
+django-redis==6.0.0
+celery==5.4.0
+kombu==5.4.2
+
+# Background processing
+reportlab==4.2.5               # PDF assessment report rendering
+
+# Production WSGI server (used by the Docker image)
+gunicorn==22.0.0
+cryptography==50.0.2

@@ -1,0 +1,51 @@
+# Local-development infrastructure only (PostgreSQL + Redis on loopback).
+#
+#   cd backend && cp .env.example .env   # then set DB_PASSWORD
+#   docker-compose up -d
+#   python manage.py migrate
+#   python manage.py runserver            # second terminal: (cd ../frontend && npm start)
+#
+# For the full containerised deployment (api + worker + beat + frontend),
+# use the compose file at the repository root instead.
+#
+# PostgreSQL data persists in the `postgres-data` Docker volume, which lives
+# outside the source-code directory.
+
+version: "3.8"
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME:-ot_audit}
+      POSTGRES_USER: ${DB_USER:-ot_audit}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in backend/.env}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-ot_audit} -d ${DB_NAME:-ot_audit}"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    # REDIS_PASSWORD is optional locally; required in any shared environment.
+    # In production, protect Redis with a password/TLS on a private network
+    # (see REDIS_PASSWORD / REDIS_URL in backend/.env.example) instead of
+    # exposing it; the app treats Redis as disposable cache/broker only.
+    command: redis-server --appendonly no --maxmemory 256mb --maxmemory-policy allkeys-lru
+    ports:
+      - "127.0.0.1:6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+volumes:
+  postgres-data:

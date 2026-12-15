@@ -1,0 +1,12 @@
+# Keep shell scripts LF so Docker/Linux can run them even when checked out on Windows
+* text=auto
+*.sh text eol=lf
+backend/docker-entrypoint.sh text eol=lf
+*.py text eol=lf
+*.js text eol=lf
+*.jsx text eol=lf
+*.yml text eol=lf
+*.png binary
+*.xlsx binary
+*.woff binary
+*.woff2 binary

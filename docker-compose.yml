@@ -1,0 +1,122 @@
+# ICAT — full-stack deployment (PostgreSQL + Redis + Django + Celery + React).
+#
+# Fresh-environment start:
+#   cp backend/.env.example backend/.env   # then set DB_PASSWORD / SECRET_KEY
+#   docker compose --env-file backend/.env up -d --build
+#   docker compose exec api python manage.py createsuperuser
+#   (older Docker: use `docker-compose` with a hyphen instead of `docker compose`)
+#
+# App:      http://localhost:8080   (React build served by nginx, /api proxied)
+# API only: http://localhost:8000
+#
+# PostgreSQL data persists in the `postgres-data` Docker volume (outside the
+# source tree). Local development without Docker keeps working unchanged:
+# run PostgreSQL however you like and use `manage.py runserver` + `npm start`.
+#
+# Services api/worker/beat share the backend image; all Django settings come
+# from backend/.env (see backend/.env.example). The compose file only
+# overrides hostnames so containers talk to each other by service name.
+
+version: "3.8"
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME:-ot_audit}
+      POSTGRES_USER: ${DB_USER:-ot_audit}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in backend/.env}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-ot_audit} -d ${DB_NAME:-ot_audit}"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    # REDIS_PASSWORD is optional locally; required in any shared environment.
+    # In production, protect Redis with a password/TLS on a private network
+    # (see REDIS_PASSWORD / REDIS_URL in backend/.env.example) instead of
+    # exposing it; the app treats Redis as disposable cache/broker only.
+    command: redis-server --appendonly no --maxmemory 256mb --maxmemory-policy allkeys-lru
+    ports:
+      - "127.0.0.1:6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  api:
+    build: ./backend
+    restart: unless-stopped
+    command: /app/docker-entrypoint.sh
+    env_file: [./backend/.env]
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      REDIS_URL: redis://redis:6379/1
+      CELERY_BROKER_URL: redis://redis:6379/2
+      CELERY_RESULT_BACKEND: redis://redis:6379/3
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-localhost,127.0.0.1}
+    volumes:
+      - ./backend/media:/app/media
+      # Nightly Beat backups + manual `manage.py backup` land here on the host.
+      - ./backend/backups:/app/backups
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      - postgres
+      - redis
+
+  worker:
+    build: ./backend
+    restart: unless-stopped
+    command: celery -A core worker -l info -Q default,reports,imports,maintenance --concurrency=${CELERY_CONCURRENCY:-2}
+    env_file: [./backend/.env]
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      REDIS_URL: redis://redis:6379/1
+      CELERY_BROKER_URL: redis://redis:6379/2
+      CELERY_RESULT_BACKEND: redis://redis:6379/3
+    volumes:
+      - ./backend/media:/app/media
+      - ./backend/backups:/app/backups
+    depends_on:
+      - postgres
+      - redis
+      - api
+
+  beat:
+    build: ./backend
+    restart: unless-stopped
+    command: celery -A core beat -l info
+    env_file: [./backend/.env]
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      REDIS_URL: redis://redis:6379/1
+      CELERY_BROKER_URL: redis://redis:6379/2
+      CELERY_RESULT_BACKEND: redis://redis:6379/3
+    depends_on:
+      - postgres
+      - redis
+      - api
+
+  frontend:
+    build: ./frontend
+    restart: unless-stopped
+    ports:
+      - "8080:80"
+    depends_on:
+      - api
+
+volumes:
+  postgres-data:

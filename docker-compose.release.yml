@@ -1,0 +1,128 @@
+# ICAT — RELEASE compose file (pinned images, no local builds).
+#
+# Build & publish once per release:
+#   VERSION=1.1.0 docker compose build
+#   docker tag otcyberguard-api:$VERSION registry.example.com/ot/api:$VERSION
+#   docker tag otcyberguard-frontend:$VERSION registry.example.com/ot/frontend:$VERSION
+#   docker push registry.example.com/ot/api:$VERSION
+#   docker push registry.example.com/ot/frontend:$VERSION
+#
+# Or for air-gapped OT sites, ship tarballs instead of pushing:
+#   docker save otcyberguard-api:$VERSION | gzip > otcyberguard-api-$VERSION.tar.gz
+#   docker save otcyberguard-frontend:$VERSION | gzip > otcyberguard-frontend-$VERSION.tar.gz
+#   docker save postgres:16-alpine | gzip > postgres-16.tar.gz
+#   docker save redis:7-alpine | gzip > redis-7.tar.gz
+# On site: docker load -i <each tarball>, then follow "Deploy a release" below.
+#
+# Deploy a release:
+#   OT_VERSION=1.1.0 OT_REGISTRY=registry.example.com/ot \
+#     docker compose -f docker-compose.release.yml up -d
+#   docker compose -f docker-compose.release.yml exec api python manage.py createsuperuser
+#   docker compose -f docker-compose.release.yml exec api python manage.py check
+#
+# Required in backend/.env on the target machine (never baked into images):
+#   DB_PASSWORD, SECRET_KEY, ALLOWED_HOSTS  (+ SECURE_SSL=1 when behind HTTPS)
+#
+# PostgreSQL data persists in the `postgres-data` Docker volume. Back it up
+# before upgrading: docker run --rm -v otcyberguard_postgres-data:/data \
+#   -v "$PWD":/backup alpine tar czf /backup/pg-backup.tgz /data
+
+version: "3.8"
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME:-ot_audit}
+      POSTGRES_USER: ${DB_USER:-ot_audit}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in backend/.env}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-ot_audit} -d ${DB_NAME:-ot_audit}"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: redis-server --appendonly no --maxmemory 256mb --maxmemory-policy allkeys-lru
+    ports:
+      - "127.0.0.1:6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  api:
+    image: ${OT_REGISTRY:-otcyberguard}-api:${OT_VERSION:?set OT_VERSION, e.g. OT_VERSION=1.1.0}
+    restart: unless-stopped
+    command: /app/docker-entrypoint.sh
+    env_file: [./backend/.env]
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      REDIS_URL: redis://redis:6379/1
+      CELERY_BROKER_URL: redis://redis:6379/2
+      CELERY_RESULT_BACKEND: redis://redis:6379/3
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-localhost,127.0.0.1}
+    volumes:
+      - ./backend/media:/app/media
+      # Nightly Beat backups + manual `manage.py backup` land here on the host.
+      - ./backend/backups:/app/backups
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      - postgres
+      - redis
+
+  worker:
+    image: ${OT_REGISTRY:-otcyberguard}-api:${OT_VERSION:?set OT_VERSION, e.g. OT_VERSION=1.1.0}
+    restart: unless-stopped
+    command: celery -A core worker -l info -Q default,reports,imports,maintenance --concurrency=${CELERY_CONCURRENCY:-2}
+    env_file: [./backend/.env]
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      REDIS_URL: redis://redis:6379/1
+      CELERY_BROKER_URL: redis://redis:6379/2
+      CELERY_RESULT_BACKEND: redis://redis:6379/3
+    volumes:
+      - ./backend/media:/app/media
+      - ./backend/backups:/app/backups
+    depends_on:
+      - postgres
+      - redis
+      - api
+
+  beat:
+    image: ${OT_REGISTRY:-otcyberguard}-api:${OT_VERSION:?set OT_VERSION, e.g. OT_VERSION=1.1.0}
+    restart: unless-stopped
+    command: celery -A core beat -l info
+    env_file: [./backend/.env]
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      REDIS_URL: redis://redis:6379/1
+      CELERY_BROKER_URL: redis://redis:6379/2
+      CELERY_RESULT_BACKEND: redis://redis:6379/3
+    depends_on:
+      - postgres
+      - redis
+      - api
+
+  frontend:
+    image: ${OT_REGISTRY:-otcyberguard}-frontend:${OT_VERSION:?set OT_VERSION, e.g. OT_VERSION=1.1.0}
+    restart: unless-stopped
+    ports:
+      - "8080:80"
+    depends_on:
+      - api
+
+volumes:
+  postgres-data:

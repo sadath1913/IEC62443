@@ -5,7 +5,7 @@
  * (Layout redesigned for clarity — same API calls as before.)
  */
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import Navbar from '../components/Navbar';
 import api, { apiErrMsg } from '../api/axios';
 import { useAuth } from '../context/AuthContext';
@@ -47,15 +47,25 @@ const GROUPS = [
 
 export default function Tracker() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const { user } = useAuth();
-  const [tab, setTab] = useState('findings');
+
+  const [tab, setTab] = useState(() =>
+    searchParams.get('tab') === 'fixes' ? 'fixes' : 'findings'
+  );
   const [actions, setActions] = useState([]);
   const [findings, setFindings] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
   const [mine, setMine] = useState(false);
-  const [view, setView] = useState('todo');        // fixes: todo | overdue | week | done | all
+  const [view, setView] = useState(() => {
+    const requestedView = searchParams.get('view');
+
+    return ['todo', 'overdue', 'week', 'done', 'all'].includes(requestedView)
+      ? requestedView
+      : 'todo';
+  });
   const [fStatus, setFStatus] = useState('');      // findings
   const [fSev, setFSev] = useState('');
 

@@ -5,6 +5,7 @@ from . import sse_views
 from . import job_views
 from . import gov_views
 from . import req_views
+from .assistant import assistant_views
 
 urlpatterns = [
     # ── Requirements baseline: MFA, consolidated report, assets, backups ──
@@ -130,4 +131,11 @@ urlpatterns = [
 
     # Dashboard overview (role-aware)
     path('dashboard/',                                             views.dashboard_view),
+
+    # Rule-based assistant
+
+    # Rule-based application assistant
+    path('assistant/ask/', assistant_views.assistant_ask_view, name='assistant-ask'),
+    path('assistant/suggestions/', assistant_views.assistant_suggestions_view, name='assistant-suggestions'),
+
 ]

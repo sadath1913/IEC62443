@@ -30,6 +30,7 @@ import SetupAccount    from './pages/SetupAccount';
 import TourHost        from './components/TourHost';
 import AccountSecurity from './pages/AccountSecurity';
 import CompanyAssets   from './pages/CompanyAssets';
+import AssistantWidget from './components/AssistantWidget';
 
 function AuthErrorScreen() {
   const { authError, retryAuth } = useAuth();
@@ -166,6 +167,7 @@ export default function App() {
         <AuthProvider>
           <AppRoutes />
           <TourHost />
+          <AssistantWidget />
         </AuthProvider>
       </BrowserRouter>
     </ThemeProvider>

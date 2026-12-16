@@ -592,12 +592,26 @@ def build_breakdowns(rows):
     return out
 
 
+
 def filter_options(user):
-    """Distinct dimension values across everything the user can see (for filter dropdowns)."""
-    qs = _visible_ids(user).select_related('company', 'author', 'subtype_obj__type_group')
-    opts = {'site': set(), 'system': set(), 'business_unit': set(), 'audit_cycle': set(),
-            'owner': {}, 'standard': {}}
+    """Distinct dimension values across everything the user can see."""
+    qs = _visible_ids(user).select_related(
+        'company', 'author', 'subtype_obj__type_group'
+    )
+
+    opts = {
+        'company': {},
+        'site': set(),
+        'system': set(),
+        'business_unit': set(),
+        'audit_cycle': set(),
+        'owner': {},
+        'standard': {},
+    }
+
     for c in qs[:1000]:
+        if c.company_id:
+            opts['company'][c.company_id] = c.company.name
         if c.effective_site:
             opts['site'].add(c.effective_site)
         if c.system_name:
@@ -606,11 +620,28 @@ def filter_options(user):
             opts['business_unit'].add(c.business_unit)
         if c.audit_cycle:
             opts['audit_cycle'].add(c.audit_cycle)
+
         opts['owner'][c.author_id] = c.author.username
+
         tg = getattr(c.subtype_obj, 'type_group', None)
         if tg:
             opts['standard'][tg.pk] = tg.label
-    return {'site': sorted(opts['site']), 'system': sorted(opts['system']),
-            'business_unit': sorted(opts['business_unit']), 'audit_cycle': sorted(opts['audit_cycle']),
-            'owner': [{'id': k, 'name': v} for k, v in sorted(opts['owner'].items(), key=lambda x: x[1])],
-            'standard': [{'id': k, 'name': v} for k, v in sorted(opts['standard'].items(), key=lambda x: x[1])]}
+
+    return {
+        'company': [
+            {'id': k, 'name': v}
+            for k, v in sorted(opts['company'].items(), key=lambda x: x[1].lower())
+        ],
+        'site': sorted(opts['site']),
+        'system': sorted(opts['system']),
+        'business_unit': sorted(opts['business_unit']),
+        'audit_cycle': sorted(opts['audit_cycle']),
+        'owner': [
+            {'id': k, 'name': v}
+            for k, v in sorted(opts['owner'].items(), key=lambda x: x[1])
+        ],
+        'standard': [
+            {'id': k, 'name': v}
+            for k, v in sorted(opts['standard'].items(), key=lambda x: x[1])
+        ],
+    }

@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useState, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import Navbar from '../components/Navbar';
@@ -20,14 +21,14 @@ const CUSTOMISABLE = [
   'Recent activity',
 ];
 
-/* Routes used by the new quick-action tiles. Adjust to your router. */
+/* Routes used by the dashboard. Adjust to your router. */
 const ROUTES = {
   conductAudit: '/audit/new',
   createChecklist: '/checklist-type/new',
   reports: '/audits',
-  assistant: '/assistant',
   audits: '/audits',
   tracker: '/tracker',
+  overdueActions: '/tracker?tab=fixes&view=overdue',
   activity: '/activity',
 };
 
@@ -143,17 +144,16 @@ const IconDoc = p => (
     <path d="M14 3v5h5M9 13h6M9 17h6" />
   </Svg>
 );
-const IconAI = p => (
-  <Svg {...p}>
-    <rect x="6" y="6" width="12" height="12" rx="2.5" />
-    <path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3" />
-    <path d="M9.3 15l1.7-5 1.7 5M9.9 13.4h2.2M15 10v5" />
-  </Svg>
-);
 const IconXCircle = p => (
   <Svg {...p}>
     <circle cx="12" cy="12" r="9" />
     <path d="M9 9l6 6M15 9l-6 6" />
+  </Svg>
+);
+const IconShieldCheck = p => (
+  <Svg strokeWidth="1.6" {...p}>
+    <path d="M12 2.5l8 3v6c0 5-3.4 8.6-8 10-4.6-1.4-8-5-8-10v-6l8-3z" />
+    <path d="M8.5 12l2.5 2.5 4.5-5" />
   </Svg>
 );
 const IconChevronRight = p => (
@@ -171,7 +171,7 @@ const IconChevronDown = p => (
 /* Helpers                                                             */
 /* ------------------------------------------------------------------ */
 
-function Section({ title, heading, subtitle, icon, action, bare, className = '', children }) {
+function Section({ title, heading, subtitle, icon, action, bare, variant = 'blue', className = '', onHeadingClick, children }) {
   const hidden = useContext(HiddenCtx);
 
   if (hidden.has(title)) return null;
@@ -179,11 +179,17 @@ function Section({ title, heading, subtitle, icon, action, bare, className = '',
   if (bare) return <section className={className}>{children}</section>;
 
   return (
-    <section className={`dash-card ${className}`}>
+    <section className={`dash-card dash-v-${variant} ${className}`}>
       <header className="dash-card-head">
         {icon && <span className="dash-card-icon">{icon}</span>}
         <div className="dash-card-heading">
-          <h2 className="dash-card-title">{heading || title}</h2>
+          {onHeadingClick ? (
+            <button type="button" className="dash-card-title" onClick={onHeadingClick}>
+              {heading || title}
+            </button>
+          ) : (
+            <h2 className="dash-card-title">{heading || title}</h2>
+          )}
           {subtitle && <p className="dash-card-subtitle">{subtitle}</p>}
         </div>
         {action}
@@ -193,66 +199,115 @@ function Section({ title, heading, subtitle, icon, action, bare, className = '',
   );
 }
 
-function Donut({ segments, total, label, loading }) {
+/* Animates whole/decimal numbers; anything else renders as-is. */
+function CountUp({ value, suffix = '' }) {
+  const [shown, setShown] = useState(value);
+
+  useEffect(() => {
+    if (typeof value !== 'number') return undefined;
+
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      setShown(value);
+      return undefined;
+    }
+
+    const start = performance.now();
+    const duration = 700;
+    let frame;
+
+    const tick = now => {
+      const t = Math.min(1, (now - start) / duration);
+      setShown(value * (1 - Math.pow(1 - t, 3)));
+      if (t < 1) frame = requestAnimationFrame(tick);
+      else setShown(value);
+    };
+
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [value]);
+
+  if (typeof value !== 'number') return <>{value ?? '—'}</>;
+
+  const decimals = (String(value).split('.')[1] || '').length;
+  const display = typeof shown === 'number' ? shown : value;
+
+  return <>{display.toFixed(decimals)}{suffix}</>;
+}
+
+/* Donut + legend. Hover a slice or a legend row to focus it. */
+function DonutPanel({ rows, total, label, loading }) {
+  const [active, setActive] = useState(null);
+  const [ready, setReady] = useState(false);
+
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => setReady(true));
+    return () => cancelAnimationFrame(frame);
+  }, []);
+
   const radius = 52;
   const circumference = 2 * Math.PI * radius;
-  const sum = segments.reduce((acc, segment) => acc + segment.value, 0);
-  const visible = segments.filter(segment => segment.value > 0).length;
+  const sum = rows.reduce((acc, row) => acc + row.value, 0);
+  const visible = rows.filter(row => row.value > 0).length;
   const gap = visible > 1 ? 2.5 : 0;
+  const current = rows.find(row => row.label === active);
 
   let offset = 0;
 
   return (
-    <div className="dash-donut" role="img" aria-label={`${label}: ${total}`}>
-      <svg viewBox="0 0 140 140">
-        <circle cx="70" cy="70" r={radius} className="dash-donut-track" />
-        {sum > 0 && segments.map(segment => {
-          if (segment.value <= 0) return null;
+    <div className="dash-donut-wrap">
+      <div className="dash-donut" role="img" aria-label={`${label}: ${total}`}>
+        <svg viewBox="0 0 140 140">
+          <circle cx="70" cy="70" r={radius} className="dash-donut-track" />
+          {sum > 0 && rows.map(row => {
+            if (row.value <= 0) return null;
 
-          const length = (segment.value / sum) * circumference;
-          const dash = Math.max(0, length - gap);
-          const node = (
-            <circle
-              key={segment.label}
-              cx="70"
-              cy="70"
-              r={radius}
-              fill="none"
-              stroke={segment.color}
-              strokeWidth="18"
-              strokeDasharray={`${dash} ${circumference - dash}`}
-              strokeDashoffset={-offset}
-              transform="rotate(-90 70 70)"
-            />
-          );
+            const length = (row.value / sum) * circumference;
+            const dash = ready ? Math.max(0, length - gap) : 0;
+            const start = offset;
+            offset += length;
 
-          offset += length;
-          return node;
-        })}
-      </svg>
-      <div className="dash-donut-center">
-        <strong>{loading ? '—' : total}</strong>
-        <span>{label}</span>
-      </div>
-    </div>
-  );
-}
-
-function Legend({ rows, loading }) {
-  const sum = rows.reduce((acc, row) => acc + row.value, 0);
-
-  return (
-    <div className="dash-legend">
-      {rows.map(row => (
-        <div className="dash-legend-row" key={row.label}>
-          <span className="dash-legend-swatch" style={{ background: row.color }} />
-          <span className="dash-legend-label">{row.label}</span>
-          <span className="dash-legend-value">
-            <strong>{loading ? '—' : row.value}</strong>
-            {!loading && ` (${sum ? Math.round((row.value / sum) * 100) : 0}%)`}
-          </span>
+            return (
+              <circle
+                key={row.label}
+                cx="70"
+                cy="70"
+                r={radius}
+                fill="none"
+                stroke={row.color}
+                strokeWidth="18"
+                strokeDasharray={`${dash} ${circumference - dash}`}
+                strokeDashoffset={-start}
+                transform="rotate(-90 70 70)"
+                className={`dash-donut-seg ${active === row.label ? 'on' : ''} ${active && active !== row.label ? 'dim' : ''}`}
+                onMouseEnter={() => setActive(row.label)}
+                onMouseLeave={() => setActive(null)}
+              />
+            );
+          })}
+        </svg>
+        <div className="dash-donut-center">
+          <strong>{loading ? '—' : (current ? current.value : total)}</strong>
+          <span>{current ? current.label : label}</span>
         </div>
-      ))}
+      </div>
+
+      <div className="dash-legend">
+        {rows.map(row => (
+          <div
+            key={row.label}
+            className={`dash-legend-row ${active === row.label ? 'on' : ''}`}
+            onMouseEnter={() => setActive(row.label)}
+            onMouseLeave={() => setActive(null)}
+          >
+            <span className="dash-legend-swatch" style={{ background: row.color }} />
+            <span className="dash-legend-label">{row.label}</span>
+            <span className="dash-legend-value">
+              <strong>{loading ? '—' : row.value}</strong>
+              {!loading && ` (${sum ? Math.round((row.value / sum) * 100) : 0}%)`}
+            </span>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
@@ -283,6 +338,7 @@ const num = value => Number(value) || 0;
 /* ------------------------------------------------------------------ */
 
 const EMPTY_FILTERS = {
+  company: '',
   site: '',
   system: '',
   author: '',
@@ -315,6 +371,8 @@ export default function Dashboard() {
 
   const [showCustomise, setShowCustomise] = useState(false);
   const [exporting, setExporting] = useState('');
+  const [showReportMenu, setShowReportMenu] = useState(false);
+  const [showComingSoon, setShowComingSoon] = useState(false);
 
   const toggleSection = title => {
     setHidden(current => {
@@ -384,6 +442,18 @@ export default function Dashboard() {
       .finally(() => setLoading(false));
   }, [filters]);
 
+  // Close the "Coming soon" popup with Escape.
+  useEffect(() => {
+    if (!showComingSoon) return undefined;
+
+    const onKey = event => {
+      if (event.key === 'Escape') setShowComingSoon(false);
+    };
+
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [showComingSoon]);
+
   const today = useMemo(
     () => new Date().toLocaleDateString('en-GB', {
       day: 'numeric',
@@ -405,14 +475,20 @@ export default function Dashboard() {
     { label: 'Total Audits', value: kpis.total, tone: 'navy', icon: <IconLayers size={38} /> },
     { label: 'In Progress', value: kpis.in_progress, tone: 'amber', icon: <IconClock size={38} /> },
     { label: 'Completed', value: kpis.completed, tone: 'green', icon: <IconCheckCircle size={38} /> },
-    { label: 'Open Findings', value: kpis.findings_open, tone: 'red', icon: <IconAlert size={38} /> },
+    {
+      label: 'Open Findings',
+      value: kpis.findings_open,
+      tone: 'red',
+      icon: <IconAlert size={38} />,
+      onClick: () => navigate(ROUTES.tracker),
+    },
   ];
 
   /* ---------------- Findings / remediation charts ----------------
      These read optional fields from the dashboard API and fall back
      to zero until the backend aggregation is added:
        data.severity     = { critical, high, medium, low }
-       data.remediation  = { closed, in_progress, open, overdue }
+       data.remediation  = { closed, in_progress, open }
   ------------------------------------------------------------------ */
 
   const sev = data?.severity || data?.findings_by_severity || {};
@@ -429,7 +505,6 @@ export default function Dashboard() {
     { label: 'Closed', value: num(rem.closed), color: '#22c55e' },
     { label: 'In Progress', value: num(rem.in_progress), color: '#2563eb' },
     { label: 'Open', value: num(rem.open), color: '#fbbf24' },
-    { label: 'Overdue', value: num(rem.overdue ?? kpis.remediation_overdue), color: '#ef4444' },
   ];
   const remediationTotal = remediationRows.reduce((acc, row) => acc + row.value, 0);
 
@@ -440,17 +515,17 @@ export default function Dashboard() {
       label: 'Overdue remediation actions',
       count: num(kpis.remediation_overdue),
       tone: 'red',
-      to: ROUTES.tracker,
+      to: ROUTES.overdueActions,
     },
     {
       label: 'Audits with missing evidence',
-      count: data?.attention?.missing_evidence?.length || 0,
+      count: num(data?.attention?.missing_evidence_audits),
       tone: 'red',
       to: ROUTES.audits,
     },
     {
-      label: 'Unanswered mandatory questions',
-      count: data?.attention?.unanswered?.length || 0,
+      label: 'Unanswered Questions',
+      count: num(kpis.unanswered),
       tone: 'amber',
       to: ROUTES.audits,
     },
@@ -458,7 +533,7 @@ export default function Dashboard() {
       label: 'Audits due in next 7 days',
       count: num(kpis.due_next_7_days ?? data?.attention?.due_soon?.length),
       tone: 'blue',
-      to: ROUTES.audits,
+      action: 'comingSoon',
     },
   ];
 
@@ -483,15 +558,16 @@ export default function Dashboard() {
       title: 'Generate Report',
       desc: 'PDF / Excel reports',
       href: ROUTES.reports,
+      menu: true,
       tone: 'green',
       icon: <IconDoc size={26} />,
     },
     {
-      title: 'AI Audit Assistant',
-      desc: 'Get guidance & recommendations',
-      href: ROUTES.assistant,
+      title: 'View Audits',
+      desc: 'View and manage conducted audits',
+      href: ROUTES.audits,
       tone: 'purple',
-      icon: <IconAI size={26} />,
+      icon: <IconLayers size={26} />,
     },
   ].filter(Boolean);
 
@@ -540,55 +616,40 @@ export default function Dashboard() {
       <HiddenCtx.Provider value={hidden}>
         <div className="dash-root content animate-fade-up">
 
-          {/* Title and report actions */}
+          {/* Banner and date */}
           <header className="dash-header">
-            <div className="dash-title-block">
-              <p className="dash-eyebrow">Overview</p>
-              <h1>Dashboard</h1>
-              <p className="dash-subtitle">
-                Monitor compliance performance, audit progress, findings, and remediation activities across your organization.
-              </p>
+            <div className="dash-banner">
+              <img className="dash-banner-image" src="/image.png" alt="" />
+
+              <span className="dash-banner-icon"><IconShieldCheck size={56} /></span>
+
+              <div className="dash-banner-text">
+                <h1>Dashboard Overview</h1>
+                <p className="dash-banner-tagline">
+                  <span>Audit</span><i>·</i>
+                  <span>Assess</span><i>·</i>
+                  <span>Remediate</span><i>·</i>
+                  <span>Improve</span>
+                </p>
+              </div>
             </div>
 
             <div className="dash-header-actions">
               <span className="dash-chip dash-date">
-                <IconCalendar size={20} />
-                {today}
+                <IconCalendar size={22} />
+                <span className="dash-date-text">
+                  <small>Today</small>
+                  <strong>{today}</strong>
+                </span>
               </span>
-
-              {canCreate && (
-                <>
-                  <button
-                    className="dash-chip dash-action-btn"
-                    disabled={!!exporting}
-                    onClick={() => exportConsolidated('pdf')}
-                  >
-                    <span className="dash-action-icon dash-icon-pdf"><IconPdf size={22} /></span>
-                    <span className="dash-action-text">
-                      {exporting === 'pdf' ? 'Preparing PDF…' : <>Consolidated Report<br />(PDF)</>}
-                    </span>
-                  </button>
-
-                  <button
-                    className="dash-chip dash-action-btn"
-                    disabled={!!exporting}
-                    onClick={() => exportConsolidated('xlsx')}
-                  >
-                    <span className="dash-action-icon dash-icon-xls"><IconExcel size={22} /></span>
-                    <span className="dash-action-text">
-                      {exporting === 'xlsx' ? 'Preparing Excel…' : <>Consolidated Report<br />(Excel)</>}
-                    </span>
-                  </button>
-                </>
-              )}
 
               <button
                 className="dash-chip dash-action-btn"
                 onClick={() => setShowCustomise(value => !value)}
                 aria-expanded={showCustomise}
               >
-                <span className="dash-action-icon"><IconGear size={22} /></span>
-                <span className="dash-action-text">Customise<br />Dashboard</span>
+                <span className="dash-action-icon"><IconGear size={20} /></span>
+                <span className="dash-action-text">Customise Dashboard</span>
               </button>
             </div>
           </header>
@@ -622,6 +683,7 @@ export default function Dashboard() {
 
           {/* Filters */}
           <div className="dash-filters" data-testid="dash-filters">
+            {filterSelect('company', 'Company', opts?.company)}
             {filterSelect('standard', 'Standard', opts?.standard)}
             {filterSelect('site', 'Site', opts?.site)}
             {filterSelect('system', 'System', opts?.system)}
@@ -646,7 +708,7 @@ export default function Dashboard() {
                 <span className="dash-kpi-icon"><IconTarget size={44} /></span>
                 <div className="dash-kpi-body">
                   <div className="dash-kpi-value">
-                    {loading ? '—' : (kpis.compliance_pct == null ? '—' : `${kpis.compliance_pct}%`)}
+                    {loading ? '—' : <CountUp value={kpis.compliance_pct} suffix="%" />}
                   </div>
                   <div className="dash-kpi-label">Overall Compliance Score</div>
                 </div>
@@ -661,10 +723,22 @@ export default function Dashboard() {
               </div>
 
               {stats.map(stat => (
-                <div key={stat.label} className={`dash-kpi-card dash-kpi-${stat.tone}`}>
+                <div
+                  key={stat.label}
+                  className={`dash-kpi-card dash-kpi-${stat.tone} ${stat.onClick ? 'cursor-pointer' : ''}`}
+                  onClick={stat.onClick}
+                  role={stat.onClick ? 'button' : undefined}
+                  tabIndex={stat.onClick ? 0 : undefined}
+                  onKeyDown={stat.onClick ? event => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault();
+                      stat.onClick();
+                    }
+                  } : undefined}
+                >
                   <span className="dash-kpi-icon">{stat.icon}</span>
                   <div className="dash-kpi-body">
-                    <div className="dash-kpi-value">{loading ? '—' : (stat.value ?? '—')}</div>
+                    <div className="dash-kpi-value">{loading ? '—' : <CountUp value={stat.value} />}</div>
                     <div className="dash-kpi-label">{stat.label}</div>
                   </div>
                 </div>
@@ -701,39 +775,38 @@ export default function Dashboard() {
                 <Section
                   title="Findings by severity"
                   heading="Findings by Severity"
+                  variant="severity"
                   icon={<IconBars size={22} />}
+                  onHeadingClick={() => navigate(ROUTES.tracker)}
                 >
-                  <div className="dash-donut-wrap">
-                    <Donut
-                      segments={severityRows}
-                      total={severityTotal}
-                      label="Total Findings"
-                      loading={loading}
-                    />
-                    <Legend rows={severityRows} loading={loading} />
-                  </div>
+                  <DonutPanel
+                    rows={severityRows}
+                    total={severityTotal}
+                    label="Total Findings"
+                    loading={loading}
+                  />
                 </Section>
 
                 <Section
                   title="Remediation status"
                   heading="Remediation Status"
+                  variant="remediation"
                   icon={<IconBars size={22} />}
+                  onHeadingClick={() => navigate(`${ROUTES.tracker}?tab=fixes`)}
                 >
-                  <div className="dash-donut-wrap">
-                    <Donut
-                      segments={remediationRows}
-                      total={remediationTotal}
-                      label="Total Actions"
-                      loading={loading}
-                    />
-                    <Legend rows={remediationRows} loading={loading} />
-                  </div>
+                  <DonutPanel
+                    rows={remediationRows}
+                    total={remediationTotal}
+                    label="Total Actions"
+                    loading={loading}
+                  />
                 </Section>
               </div>
 
               <Section
                 title="Improvement across audit cycles"
                 heading="Improvement Across Audit Cycles"
+                variant="trend"
                 icon={<IconTrend size={22} />}
               >
                 {(data?.trend || []).length === 0 ? (
@@ -779,6 +852,7 @@ export default function Dashboard() {
               <Section
                 title="Compliance status breakdown"
                 heading="Compliance Status Breakdown"
+                variant="breakdown"
                 icon={<IconLayers size={22} />}
               >
                 <div className="dash-tabs">
@@ -846,6 +920,7 @@ export default function Dashboard() {
               <Section
                 title="Attention items"
                 heading="Attention Items"
+                variant="attention"
                 icon={<IconAlert size={22} />}
                 action={
                   <button className="dash-card-action" onClick={() => navigate(ROUTES.audits)}>
@@ -858,7 +933,13 @@ export default function Dashboard() {
                     <button
                       key={item.label}
                       className="dash-attention-row"
-                      onClick={() => navigate(item.to)}
+                      onClick={() => {
+                        if (item.action === 'comingSoon') {
+                          setShowComingSoon(true);
+                        } else if (item.to) {
+                          navigate(item.to);
+                        }
+                      }}
                     >
                       <span className={`dash-count dash-count-${item.tone}`}>
                         {loading ? '—' : item.count}
@@ -873,6 +954,7 @@ export default function Dashboard() {
               <Section
                 title="Quick actions"
                 heading="Quick Actions"
+                variant="quick"
                 icon={<IconBolt size={22} />}
               >
                 <div className="dash-quick-grid">
@@ -880,7 +962,13 @@ export default function Dashboard() {
                     <button
                       key={card.title}
                       className={`dash-quick-card dash-quick-${card.tone}`}
-                      onClick={() => navigate(card.href)}
+                      onClick={() => {
+                        if (card.menu && canCreate) {
+                          setShowReportMenu(open => !open);
+                        } else {
+                          navigate(card.href);
+                        }
+                      }}
                     >
                       <span className="dash-quick-icon">{card.icon}</span>
                       <span className="dash-quick-text">
@@ -890,6 +978,19 @@ export default function Dashboard() {
                     </button>
                   ))}
                 </div>
+
+                {showReportMenu && canCreate && (
+                  <div className="dash-report-menu" role="group" aria-label="Choose report format">
+                    <button disabled={!!exporting} onClick={() => exportConsolidated('pdf')}>
+                      <IconPdf size={18} />
+                      {exporting === 'pdf' ? 'Preparing PDF…' : 'Consolidated report (PDF)'}
+                    </button>
+                    <button disabled={!!exporting} onClick={() => exportConsolidated('xlsx')}>
+                      <IconExcel size={18} />
+                      {exporting === 'xlsx' ? 'Preparing Excel…' : 'Consolidated report (Excel)'}
+                    </button>
+                  </div>
+                )}
               </Section>
             </div>
           </div>
@@ -981,6 +1082,7 @@ export default function Dashboard() {
           <Section
             title="Recent activity"
             heading="Recent Activity"
+            variant="activity"
             subtitle="Latest actions across the system"
             icon={<IconClock size={26} />}
             className="dash-activity-card"
@@ -1014,6 +1116,62 @@ export default function Dashboard() {
             </div>
           </Section>
 
+          {/* "Coming soon" popup */}
+          {showComingSoon && createPortal(
+            <div
+              className="fixed inset-0 flex items-center justify-center bg-black/60 p-4"
+              style={{ zIndex: 99999 }}
+              onClick={() => setShowComingSoon(false)}
+            >
+              <div
+                className="relative w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl dark:bg-slate-800"
+                onClick={event => event.stopPropagation()}
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="coming-soon-title"
+              >
+                {/* Close button */}
+                <button
+                  type="button"
+                  onClick={() => setShowComingSoon(false)}
+                  className="absolute right-4 top-4 rounded-full p-2 text-gray-500 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-slate-700"
+                  aria-label="Close popup"
+                >
+                  ✕
+                </button>
+
+                {/* Icon */}
+                <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-blue-100 text-2xl dark:bg-blue-500/20">
+                  🚀
+                </div>
+
+                {/* Heading */}
+                <h2
+                  id="coming-soon-title"
+                  className="mb-1 text-xl font-bold text-slate-900 dark:text-white"
+                >
+                  Coming Soon!
+                </h2>
+
+                <p className="mb-4 text-sm font-medium text-blue-600 dark:text-blue-400">
+                  Audit Due Date Tracking
+                </p>
+
+                {/* Footer */}
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    autoFocus
+                    onClick={() => setShowComingSoon(false)}
+                    className="rounded-lg bg-blue-600 px-6 py-2 text-sm font-semibold text-white hover:bg-blue-700"
+                  >
+                    Got it
+                  </button>
+                </div>
+              </div>
+            </div>,
+            document.body
+          )}
         </div>
       </HiddenCtx.Provider>
     </div>

@@ -21,7 +21,7 @@ import re
 from datetime import timedelta
 
 from django.db import connection, transaction, DatabaseError, DataError, IntegrityError
-from django.db.models import Q
+from django.db.models import Q, Count
 
 import openpyxl
 
@@ -2749,8 +2749,56 @@ def dashboard_view(request):
     from .gov_views import build_breakdowns, filter_options
     from .models import Finding as _Finding, RemediationAction as _RA
     _ids = [r['id'] for r in rows]
+    # Count distinct audits with one or more questions missing evidence.
+    attention['missing_evidence_audits'] = sum(
+        1 for row in rows
+        if row['attention']['missing_evidence'] > 0
+    )
+
+    # Total questions missing evidence across the visible audits.
+    attention['missing_evidence_questions'] = sum(
+        row['attention']['missing_evidence']
+        for row in rows
+    )
     kpis['findings_open'] = _Finding.objects.filter(
         checklist_id__in=_ids, status__in=['open', 'in_remediation']).count()
+
+    # Remediation actions grouped by status for visible and filtered audits.
+    remediation_counts = {
+        item['status']: item['count']
+        for item in (
+            _RA.objects
+            .filter(finding__checklist_id__in=_ids)
+            .values('status')
+            .annotate(count=Count('id'))
+        )
+    }
+
+    remediation_status = {
+        'open': remediation_counts.get('open', 0),
+        'in_progress': remediation_counts.get('in_progress', 0),
+        'closed': remediation_counts.get('closed', 0),
+    }
+    
+    # Findings grouped by severity for the visible and selected audits.
+    severity_counts = {
+        item['severity']: item['count']
+        for item in (
+            _Finding.objects
+            .filter(checklist_id__in=_ids)
+            .exclude(status='not_applicable')
+            .values('severity')
+            .annotate(count=Count('id'))
+        )
+    }
+
+    severity = {
+        'critical': severity_counts.get('critical', 0),
+        'high': severity_counts.get('high', 0),
+        'medium': severity_counts.get('medium', 0),
+        'low': severity_counts.get('low', 0),
+    }
+
     kpis['remediation_overdue'] = _RA.objects.filter(
         finding__checklist_id__in=_ids).exclude(status='closed').filter(
         due_date__lt=timezone.localdate()).count()
@@ -2779,6 +2827,8 @@ def dashboard_view(request):
 
     payload = {
         'kpis': kpis,
+        'severity': severity,
+        'remediation_status': remediation_status,
         'breakdowns': build_breakdowns(rows),
         'trend': trend,
         'filter_options': filter_options(user),

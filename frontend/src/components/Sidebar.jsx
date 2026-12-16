@@ -1,27 +1,144 @@
-
+import { useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import Logo from './Logo';
+import '../styles/sidebar.css';
 
-const menuItems = [
-  { label: 'Dashboard', path: '/', icon: '▦' },
-  { label: 'Conduct Audit', path: '/audit/new', icon: '＋' },
-  { label: 'View Audits', path: '/audits', icon: '▤' },
-  { label: 'Findings', path: '/tracker', icon: '⚠' },
-  { label: 'Company Wise Audits', path: '/companies', icon: '▣' },
-  { label: 'Assets', path: null, icon: '⌘' },
-  { label: 'Reports', path: null, icon: '▧' },
-  { label: 'Checklist Builder', path: '/type-builder', icon: '☷' },
-  { label: 'Evidence Repository', path: null, icon: '▤' },
-  { label: 'AI Assistant', path: null, icon: '✧' },
+/* Event listened to by AssistantWidget. */
+const OPEN_ASSISTANT_EVENT = 'icat:open-assistant';
+
+/* ------------------------------------------------------------------ */
+/* Icons                                                               */
+/* ------------------------------------------------------------------ */
+
+const ICONS = {
+  dashboard: (
+    <>
+      <rect x="3" y="3" width="7.5" height="7.5" rx="2" />
+      <rect x="13.5" y="3" width="7.5" height="7.5" rx="2" />
+      <rect x="3" y="13.5" width="7.5" height="7.5" rx="2" />
+      <rect x="13.5" y="13.5" width="7.5" height="7.5" rx="2" />
+    </>
+  ),
+  plus: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 8v8M8 12h8" />
+    </>
+  ),
+  list: (
+    <>
+      <rect x="4" y="3" width="16" height="18" rx="2.5" />
+      <path d="M8 8h8M8 12h8M8 16h5" />
+    </>
+  ),
+  building: (
+    <path d="M4 21V6a1 1 0 011-1h7a1 1 0 011 1v15M13 21v-9a1 1 0 011-1h5a1 1 0 011 1v9M2 21h20M8 9h1M8 13h1M8 17h1" />
+  ),
+  alert: <path d="M12 3.5l9.5 16.5h-19L12 3.5zM12 10v4.5M12 17.2h.01" />,
+  checklist: (
+    <path d="M9 6h11M9 12h11M9 18h11M3.5 6.5L5 8l2.5-3M3.5 12.5L5 14l2.5-3M3.5 18.5L5 20l2.5-3" />
+  ),
+  server: (
+    <>
+      <rect x="3" y="4" width="18" height="7" rx="2" />
+      <rect x="3" y="13" width="18" height="7" rx="2" />
+      <path d="M7 7.5h.01M7 16.5h.01" />
+    </>
+  ),
+  folder: (
+    <path d="M3 7a2 2 0 012-2h4l2 2.5h8a2 2 0 012 2V18a2 2 0 01-2 2H5a2 2 0 01-2-2V7z" />
+  ),
+  chart: (
+    <>
+      <path d="M3 21h18" />
+      <rect x="5" y="11" width="3.5" height="7" rx="1" />
+      <rect x="10.5" y="5" width="3.5" height="13" rx="1" />
+      <rect x="16" y="9" width="3.5" height="9" rx="1" />
+    </>
+  ),
+  sparkles: (
+    <path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8L12 3zM18.5 15l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9.9-2.1z" />
+  ),
+  users: (
+    <>
+      <circle cx="9" cy="8" r="3.5" />
+      <path d="M2.5 20a6.5 6.5 0 0113 0M16 4.8a3.5 3.5 0 010 6.4M18 14.3A6.5 6.5 0 0121.5 20" />
+    </>
+  ),
+  activity: <path d="M3 12h4l3-8 4 16 3-8h4" />,
+  settings: (
+    <>
+      <path d="M4 7h10M18 7h2M4 17h2M10 17h10" />
+      <circle cx="16" cy="7" r="2" />
+      <circle cx="8" cy="17" r="2" />
+    </>
+  ),
+};
+
+function NavIcon({ name, size = 20 }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {ICONS[name]}
+    </svg>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Navigation structure                                                */
+/* ------------------------------------------------------------------ */
+
+const sections = [
+  {
+    heading: 'Overview',
+    items: [{ label: 'Dashboard', path: '/', icon: 'dashboard' }],
+  },
+  {
+    heading: 'Audits',
+    items: [
+      { label: 'Conduct Audit', path: '/audit/new', icon: 'plus' },
+      { label: 'View Audits', path: '/audits', icon: 'list' },
+      { label: 'Company Wise Audits', path: '/companies', icon: 'building' },
+      { label: 'Findings', path: '/tracker', icon: 'alert' },
+    ],
+  },
+  {
+    heading: 'Library',
+    items: [
+      { label: 'Checklist Builder', path: '/type-builder', icon: 'checklist' },
+      { label: 'Assets', path: null, icon: 'server' },
+      { label: 'Evidence Repository', path: null, icon: 'folder' },
+      { label: 'Reports', path: null, icon: 'chart' },
+    ],
+  },
+  {
+    heading: 'Help',
+    items: [
+      { label: 'AI Assistant', action: 'assistant', icon: 'sparkles', badge: 'AI' },
+    ],
+  },
 ];
 
 const adminItems = [
-  { label: 'Users & Roles', path: '/users' },
-  { label: 'Activity Log', path: '/activity' },
-  { label: 'System Settings', path: '/security-policy' },
+  { label: 'Users & Roles', path: '/users', icon: 'users' },
+  { label: 'Activity Log', path: '/activity', icon: 'activity' },
+  { label: 'System Settings', path: '/security-policy', icon: 'settings' },
 ];
+
+/* ------------------------------------------------------------------ */
+/* Component                                                           */
+/* ------------------------------------------------------------------ */
 
 export default function Sidebar({ open, onClose }) {
   const navigate = useNavigate();
@@ -56,14 +173,36 @@ export default function Sidebar({ open, onClose }) {
     .split(' ')
     .filter(Boolean)
     .slice(0, 2)
-    .map((word) => word[0])
+    .map(word => word[0])
     .join('')
     .toUpperCase() || '?';
 
-  const handleNavigate = (path) => {
+  // Close with Escape while the drawer is open.
+  useEffect(() => {
+    if (!open) return undefined;
+
+    const onKey = event => {
+      if (event.key === 'Escape') onClose();
+    };
+
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+
+  const handleNavigate = path => {
     if (!path) return;
     navigate(path);
     onClose();
+  };
+
+  const handleItem = item => {
+    if (item.action === 'assistant') {
+      onClose();
+      window.dispatchEvent(new Event(OPEN_ASSISTANT_EVENT));
+      return;
+    }
+
+    handleNavigate(item.path);
   };
 
   const handleLogout = async () => {
@@ -71,7 +210,7 @@ export default function Sidebar({ open, onClose }) {
     await logout();
   };
 
-  const isActive = (path) => {
+  const isActive = path => {
     if (!path) return false;
     if (path === '/') return location.pathname === '/';
 
@@ -79,284 +218,110 @@ export default function Sidebar({ open, onClose }) {
       location.pathname.startsWith(`${path}/`);
   };
 
-  const menuHeadingClass = isDark
-    ? 'text-blue-300/70'
-    : 'text-gray-400';
+  const renderItem = item => {
+    const enabled = Boolean(item.path || item.action);
+    const active = isActive(item.path);
 
-  const menuNormalClass = isDark
-    ? 'text-blue-100/90 hover:bg-white/10 hover:text-white'
-    : 'text-gray-700 hover:bg-blue-50 hover:text-blue-700';
-
-  const menuDisabledClass = isDark
-    ? 'text-blue-100/40 cursor-not-allowed'
-    : 'text-gray-400 cursor-not-allowed';
-
-  const borderClass = isDark
-    ? 'border-white/10'
-    : 'border-gray-200';
+    return (
+      <button
+        key={item.label}
+        type="button"
+        onClick={() => handleItem(item)}
+        disabled={!enabled}
+        aria-current={active ? 'page' : undefined}
+        title={enabled ? undefined : 'Coming soon'}
+        className={[
+          'sb-item',
+          active ? 'sb-active' : '',
+          enabled ? '' : 'sb-disabled',
+          item.action ? 'sb-assistant' : '',
+        ].join(' ').trim()}
+      >
+        <span className="sb-icon"><NavIcon name={item.icon} /></span>
+        <span className="sb-label">{item.label}</span>
+        {item.badge && <span className="sb-badge">{item.badge}</span>}
+        {!enabled && <span className="sb-soon">Soon</span>}
+      </button>
+    );
+  };
 
   return (
     <>
       {/* Backdrop */}
       <div
+        className={`sb-backdrop ${open ? 'sb-backdrop-open' : ''}`}
         onClick={onClose}
-        className={`fixed inset-0 z-[60] bg-slate-950/40
-          backdrop-blur-sm transition-opacity duration-300
-          ${open
-            ? 'opacity-100'
-            : 'opacity-0 pointer-events-none'
-          }`}
+        aria-hidden="true"
       />
 
       {/* Sidebar */}
       <aside
-        className={`fixed top-0 left-0 z-[70] h-screen w-[285px]
-          flex flex-col overflow-hidden
-          transform transition-transform duration-300 ease-in-out
-          ${isDark
-            ? 'bg-gradient-to-b from-[#101D45] via-[#142653] to-[#0B1738] text-white shadow-2xl border-r border-white/10'
-            : 'bg-white text-gray-800 shadow-2xl border-r border-gray-200'
-          }
-          ${open ? 'translate-x-0' : '-translate-x-full'}`}
+        className={`sb ${isDark ? 'sb-dark' : ''} ${open ? 'sb-open' : ''}`}
+        aria-label="Main navigation"
+        aria-hidden={!open}
       >
-
         {/* Header */}
-        <div
-          className={`flex items-center justify-between px-5 h-[76px]
-            shrink-0 border-b ${borderClass}`}
-        >
-          <div className="flex items-center gap-3 min-w-0">
+        <div className="sb-header">
+          <span className="sb-logo"><Logo size={30} /></span>
 
-            <div
-              className={`flex items-center justify-center
-                w-10 h-10 rounded-xl border
-                ${isDark
-                  ? 'bg-white/10 border-white/10'
-                  : 'bg-blue-50 border-blue-100'
-                }`}
-            >
-              <Logo size={32} />
-            </div>
-
-            <div className="min-w-0">
-              <h2 className={`font-bold text-[15px] tracking-wide
-                ${isDark ? 'text-white' : 'text-gray-900'}`}>
-                OT CyberGuard
-              </h2>
-
-              <p className={`text-[10px] mt-0.5
-                ${isDark ? 'text-blue-200/80' : 'text-gray-500'}`}>
-                IEC 62443 Compliance Audit
-              </p>
-            </div>
+          <div className="sb-brand">
+            <h2>OT CyberGuard</h2>
+            <p>IEC 62443 Compliance Audit</p>
           </div>
 
           <button
             type="button"
+            className="sb-close"
             onClick={onClose}
-            className={`w-8 h-8 flex items-center justify-center
-              rounded-lg transition-all text-xl
-              ${isDark
-                ? 'text-blue-200 hover:text-white hover:bg-white/10'
-                : 'text-gray-500 hover:text-gray-900 hover:bg-gray-100'
-              }`}
             aria-label="Close navigation"
           >
-            ×
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+              <path d="M6 6l12 12M18 6L6 18" />
+            </svg>
           </button>
         </div>
 
         {/* Navigation */}
-        <div className="flex-1 min-h-0 overflow-y-auto px-3 py-4
-          sidebar-scrollbar">
+        <nav className="sb-nav sidebar-scrollbar">
+          {sections.map(section => (
+            <div key={section.heading} className="sb-group">
+              <p className="sb-heading">{section.heading}</p>
+              {section.items.map(renderItem)}
+            </div>
+          ))}
 
-          <p className={`px-3 py-2 mb-2 text-[10px] font-semibold
-            uppercase tracking-[2px] ${menuHeadingClass}`}>
-            Main Menu
-          </p>
-
-          <div className="space-y-1">
-            {menuItems.map((item) => {
-              const active = isActive(item.path);
-
-              return (
-                <button
-                  key={item.label}
-                  type="button"
-                  onClick={() => handleNavigate(item.path)}
-                  disabled={!item.path}
-                  className={`group w-full flex items-center gap-3
-                    px-3 py-3 rounded-xl text-sm text-left
-                    transition-all duration-200
-                    ${active
-                      ? 'bg-blue-600 text-white shadow-lg shadow-blue-950/20'
-                      : item.path
-                        ? menuNormalClass
-                        : menuDisabledClass
-                    }`}
-                >
-                  <span
-                    className={`w-6 text-center text-lg
-                      transition-transform duration-200
-                      ${active
-                        ? 'scale-110'
-                        : 'group-hover:scale-110'
-                      }`}
-                  >
-                    {item.icon}
-                  </span>
-
-                  <span className="flex-1 font-medium">
-                    {item.label}
-                  </span>
-
-                  {!item.path && (
-                    <span
-                      className={`text-[9px] px-2 py-1 rounded-md
-                        ${isDark
-                          ? 'text-blue-300/60 bg-white/5'
-                          : 'text-gray-400 bg-gray-100'
-                        }`}
-                    >
-                      Soon
-                    </span>
-                  )}
-
-                  {active && (
-                    <span className="w-1.5 h-1.5 rounded-full bg-white" />
-                  )}
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Administration */}
           {(isAdmin || isSuperAdmin) && (
-            <>
-              <div className="flex items-center gap-2 px-3 mt-7 mb-3">
-                <p className={`text-[10px] font-semibold uppercase
-                  tracking-[2px] ${menuHeadingClass}`}>
-                  Administration
-                </p>
-
-                <div
-                  className={`flex-1 h-px ${
-                    isDark ? 'bg-white/10' : 'bg-gray-200'
-                  }`}
-                />
-              </div>
-
-              <div className="space-y-1">
-                {adminItems.map((item) => (
-                  <button
-                    key={item.path}
-                    type="button"
-                    onClick={() => handleNavigate(item.path)}
-                    className={`w-full flex items-center gap-3
-                      px-3 py-3 rounded-xl text-sm text-left
-                      transition-all duration-200
-                      ${isActive(item.path)
-                        ? 'bg-blue-600 text-white shadow-lg'
-                        : menuNormalClass
-                      }`}
-                  >
-                    <span className="w-6 text-center text-base">›</span>
-
-                    <span className="font-medium">
-                      {item.label}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </>
+            <div className="sb-group">
+              <p className="sb-heading">Administration</p>
+              {adminItems.map(renderItem)}
+            </div>
           )}
-        </div>
+        </nav>
 
-        {/* Logged-in User Footer */}
-        <div
-          className={`shrink-0 p-4 border-t
-            ${borderClass}
-            ${isDark ? 'bg-black/10' : 'bg-gray-50'}`}
-        >
-          <div
-            className={`flex items-center gap-3 p-3 rounded-xl
-              border
-              ${isDark
-                ? 'bg-white/[0.07] border-white/10'
-                : 'bg-white border-gray-200 shadow-sm'
-              }`}
-          >
+        {/* Logged-in user */}
+        <div className="sb-footer">
+          <div className="sb-user">
+            <span className="sb-avatar">{initials}</span>
 
-            {/* User Avatar */}
-            <div
-              className="w-10 h-10 shrink-0 rounded-full
-                bg-gradient-to-br from-blue-400 to-indigo-600
-                flex items-center justify-center
-                text-white font-bold text-sm shadow-md"
-            >
-              {initials}
+            <div className="sb-user-text">
+              <p title={displayName}>{displayName}</p>
+              <span className="sb-role">{roleLabel}</span>
             </div>
 
-            {/* User Details */}
-            <div className="flex-1 min-w-0">
-              <p
-                className={`text-sm font-semibold truncate
-                  ${isDark ? 'text-white' : 'text-gray-900'}`}
-              >
-                {displayName}
-              </p>
-
-              <span
-                className={`inline-flex mt-1 px-2 py-0.5
-                  rounded-md text-[10px] font-semibold
-                  uppercase tracking-wide border
-                  ${isDark
-                    ? 'text-blue-200 bg-blue-400/15 border-blue-300/10'
-                    : 'text-blue-700 bg-blue-50 border-blue-100'
-                  }`}
-              >
-                {roleLabel}
-              </span>
-            </div>
-
-            {/* Logout */}
             <button
               type="button"
+              className="sb-logout"
               onClick={handleLogout}
               title="Logout"
               aria-label="Logout"
-              className={`w-9 h-9 shrink-0 rounded-lg
-                flex items-center justify-center
-                transition-all duration-200
-                ${isDark
-                  ? 'text-red-300 hover:text-white hover:bg-red-500/80'
-                  : 'text-red-500 hover:text-white hover:bg-red-500'
-                }`}
             >
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                width="19"
-                height="19"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
                 <polyline points="16 17 21 12 16 7" />
                 <line x1="21" y1="12" x2="9" y2="12" />
               </svg>
             </button>
           </div>
-
-          <p
-            className={`text-center text-[9px] mt-3
-              ${isDark ? 'text-blue-200/40' : 'text-gray-400'}`}
-          >
-            OT CyberGuard
-          </p>
         </div>
       </aside>
     </>

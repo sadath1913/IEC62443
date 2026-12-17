@@ -5,7 +5,7 @@
  * (Layout redesigned for clarity — same API calls as before.)
  */
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import Navbar from '../components/Navbar';
 import api, { apiErrMsg } from '../api/axios';
 import { useAuth } from '../context/AuthContext';
@@ -47,27 +47,21 @@ const GROUPS = [
 
 export default function Tracker() {
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
   const { user } = useAuth();
-
-  const [tab, setTab] = useState(() =>
-    searchParams.get('tab') === 'fixes' ? 'fixes' : 'findings'
-  );
+  const [tab, setTab] = useState('findings');
   const [actions, setActions] = useState([]);
   const [findings, setFindings] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
   const [mine, setMine] = useState(false);
-  const [view, setView] = useState(() => {
-    const requestedView = searchParams.get('view');
-
-    return ['todo', 'overdue', 'week', 'done', 'all'].includes(requestedView)
-      ? requestedView
-      : 'todo';
-  });
+  const [view, setView] = useState('todo');        // fixes: todo | overdue | week | done | all
   const [fStatus, setFStatus] = useState('');      // findings
   const [fSev, setFSev] = useState('');
+  const [fCompany, setFCompany] = useState('');
+  const [fStandard, setFStandard] = useState('');
+  const [fAudit, setFAudit] = useState('');
+  const [checklists, setChecklists] = useState([]);
 
   useEffect(() => {
     let alive = true;
@@ -75,6 +69,9 @@ export default function Tracker() {
       .then(([a, f]) => { if (!alive) return; setActions(a.data.results || []); setFindings(f.data.results || []); setError(''); })
       .catch(e => alive && setError(apiErrMsg(e)))
       .finally(() => alive && setLoading(false));
+    api.get('/checklists/?ordering=-date')
+      .then(c => { if (alive) setChecklists(Array.isArray(c.data) ? c.data : (c.data.results || [])); })
+      .catch(() => { if (alive) setChecklists([]); });
     return () => { alive = false; };
   }, []);
 
@@ -89,10 +86,33 @@ export default function Tracker() {
   }, [fixes]);
   const shownFixes = fixes.filter(a => { const b = bucket(a); return view === 'all' || (view === 'todo' ? b !== 'done' : b === view); });
 
+  const companyOptions = useMemo(() => [...new Set(findings.map(f => f.client).filter(Boolean))].sort((a, b) => a.localeCompare(b)), [findings]);
+  // Audit dropdown cascades from Company and Standard selections.
+  // With no company selected, show audits across all companies.
+  const auditOptions = useMemo(() => {
+    const byId = new Map();
+    findings
+      .filter(f => !fCompany || f.client === fCompany)
+      .filter(f => {
+        if (!fStandard) return true;
+        const c = checklists.find(c => String(c.id) === String(f.checklist));
+        const standardLabel = c ? `${c.standard_code || c.type_label || 'Standard'}${c.standard_part ? ` - ${c.standard_part}` : ''}`.trim() : '';
+        return standardLabel === fStandard;
+      })
+      .forEach(f => { if (f.checklist != null) byId.set(String(f.checklist), f.checklist_title || `Audit ${f.checklist}`); });
+    return [...byId.entries()].sort((a, b) => a[1].localeCompare(b[1]));
+  }, [findings, fCompany, fStandard, checklists]);
+  const standardOptions = useMemo(() => {
+    const byAudit = new Map(checklists.map(c => [String(c.id), `${c.standard_code || c.type_label || 'Standard'}${c.standard_part ? ` - ${c.standard_part}` : ''}`.trim()]));
+    return [...new Set(findings.map(f => byAudit.get(String(f.checklist))).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  }, [findings, checklists]);
   const shownFindings = useMemo(() => findings
     .filter(f => (!fStatus || f.status === fStatus) && (!fSev || f.severity === fSev) &&
-      (!q || `${f.title} ${f.checklist_title} ${f.requirement_label}`.toLowerCase().includes(q)))
-    .sort((a, b) => (SEV_ORDER[a.severity] ?? 9) - (SEV_ORDER[b.severity] ?? 9)), [findings, fStatus, fSev, q]);
+      (!fCompany || f.client === fCompany) &&
+      (!fAudit || String(f.checklist) === fAudit) &&
+      (!fStandard || (() => { const c = checklists.find(c => String(c.id) === String(f.checklist)); return c && `${c.standard_code || c.type_label || 'Standard'}${c.standard_part ? ` - ${c.standard_part}` : ''}`.trim() === fStandard; })()) &&
+      (!q || `${f.title} ${f.checklist_title} ${f.requirement_label} ${f.client || ''}`.toLowerCase().includes(q)))
+    .sort((a, b) => (SEV_ORDER[a.severity] ?? 9) - (SEV_ORDER[b.severity] ?? 9)), [findings, fStatus, fSev, fCompany, fStandard, fAudit, q, checklists]);
   const fCounts = useMemo(() => ({
     open: findings.filter(f => f.status === 'open').length,
     in_remediation: findings.filter(f => f.status === 'in_remediation').length,
@@ -193,6 +213,16 @@ export default function Tracker() {
             <select className="w-48" aria-label="Filter by status" value={fStatus} onChange={e => setFStatus(e.target.value)}>
               <option value="">Any status</option>{FINDING_STATUSES.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}
             </select>
+            <select className="w-48" aria-label="Filter by company" value={fCompany} onChange={e => { setFCompany(e.target.value); setFAudit(''); }}>
+              <option value="">Any company</option>{companyOptions.map(company => <option key={company} value={company}>{company}</option>)}
+            </select>
+            <select className="w-48" aria-label="Filter by standard" value={fStandard} onChange={e => { setFStandard(e.target.value); setFAudit(''); }}>
+              <option value="">Any standard</option>{standardOptions.map(standard => <option key={standard} value={standard}>{standard}</option>)}
+            </select>
+            <select className="w-56" aria-label="Filter by audit" value={fAudit} onChange={e => setFAudit(e.target.value)}>
+              <option value="">Any audit</option>{auditOptions.map(([id, title]) => <option key={id} value={id}>{title}</option>)}
+            </select>
+            {(fCompany || fStandard || fAudit || fSev || fStatus) && <button type="button" className="text-xs text-blue-700 dark:text-blue-400 underline" onClick={() => { setFCompany(''); setFStandard(''); setFAudit(''); setFSev(''); setFStatus(''); }}>Clear filters</button>}
             <span className={`${HINT} ml-auto`}>Worst first · {shownFindings.length} shown · {fCounts.closed} closed</span>
           </div>
           {loading ? <div className="py-16 text-center text-gray-500 dark:text-gray-400"><span className="spinner" /> Loading…</div>

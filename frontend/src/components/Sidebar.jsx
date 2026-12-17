@@ -75,6 +75,21 @@ const ICONS = {
       <circle cx="8" cy="17" r="2" />
     </>
   ),
+  createChecklist: (
+    <>
+      <rect x="4" y="3" width="16" height="18" rx="2.5" />
+      <path d="M8 8h5M8 12h5M8 16h3" />
+      <path d="M17 11v6M14 14h6" />
+    </>
+  ),
+
+  editChecklist: (
+    <>
+      <rect x="3" y="3" width="14" height="18" rx="2.5" />
+      <path d="M7 8h6M7 12h4" />
+      <path d="M14.5 16.5l5.5-5.5 2 2-5.5 5.5-2.5.5z" />
+    </>
+  ),
 };
 
 function NavIcon({ name, size = 20 }) {
@@ -116,7 +131,13 @@ const sections = [
   {
     heading: 'Library',
     items: [
-      { label: 'Checklist Builder', path: '/type-builder', icon: 'checklist' },
+      { label: 'Create Checklist', path: '/checklist-type/new', icon: 'createChecklist' },
+      {
+        label: 'Edit Checklist',
+        path: '/checklist-type/edit',
+        icon: 'editChecklist',
+        adminOnly: true,
+      },
       { label: 'Assets', path: null, icon: 'server' },
       { label: 'Evidence Repository', path: null, icon: 'folder' },
       { label: 'Reports', path: null, icon: 'chart' },
@@ -283,12 +304,18 @@ export default function Sidebar({ open, onClose }) {
 
         {/* Navigation */}
         <nav className="sb-nav sidebar-scrollbar">
-          {sections.map(section => (
-            <div key={section.heading} className="sb-group">
-              <p className="sb-heading">{section.heading}</p>
-              {section.items.map(renderItem)}
-            </div>
-          ))}
+          {sections.map(section => {
+            const visibleItems = section.items.filter(
+              item => !item.adminOnly || isAdmin || isSuperAdmin
+            );
+
+            return (
+              <div key={section.heading} className="sb-group">
+                <p className="sb-heading">{section.heading}</p>
+                {visibleItems.map(renderItem)}
+              </div>
+            );
+          })}
 
           {(isAdmin || isSuperAdmin) && (
             <div className="sb-group">

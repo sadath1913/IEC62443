@@ -45,6 +45,26 @@ const GROUPS = [
   { key: 'done',    title: 'Done', note: 'Completed actions.', cls: 'border-l-emerald-500' },
 ];
 
+const getStandardLabel = (checklist) => {
+  if (!checklist) return '';
+
+  // Prefer the specific IEC standard part
+  if (checklist.subtype_label) return checklist.subtype_label;
+  if (checklist.subtype) return checklist.subtype;
+
+  // Fallback if subtype is unavailable
+  return [
+    checklist.standard_code ||
+      checklist.type_label ||
+      checklist.checklist_type ||
+      'Standard',
+    checklist.standard_part
+  ]
+    .filter(Boolean)
+    .join(' - ')
+    .trim();
+};
+
 export default function Tracker() {
   const navigate = useNavigate();
   const { user } = useAuth();
@@ -96,23 +116,39 @@ export default function Tracker() {
       .filter(f => {
         if (!fStandard) return true;
         const c = checklists.find(c => String(c.id) === String(f.checklist));
-        const standardLabel = c ? `${c.standard_code || c.type_label || 'Standard'}${c.standard_part ? ` - ${c.standard_part}` : ''}`.trim() : '';
-        return standardLabel === fStandard;
+        return getStandardLabel(c) === fStandard;
       })
       .forEach(f => { if (f.checklist != null) byId.set(String(f.checklist), f.checklist_title || `Audit ${f.checklist}`); });
     return [...byId.entries()].sort((a, b) => a[1].localeCompare(b[1]));
   }, [findings, fCompany, fStandard, checklists]);
   const standardOptions = useMemo(() => {
-    const byAudit = new Map(checklists.map(c => [String(c.id), `${c.standard_code || c.type_label || 'Standard'}${c.standard_part ? ` - ${c.standard_part}` : ''}`.trim()]));
-    return [...new Set(findings.map(f => byAudit.get(String(f.checklist))).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+    const checklistMap = new Map(
+      checklists.map(c => [
+        String(c.id),
+        getStandardLabel(c)
+      ])
+    );
+
+    return [
+      ...new Set(
+        findings
+          .map(f => checklistMap.get(String(f.checklist)))
+          .filter(Boolean)
+      )
+    ].sort((a, b) => a.localeCompare(b));
   }, [findings, checklists]);
   const shownFindings = useMemo(() => findings
     .filter(f => (!fStatus || f.status === fStatus) && (!fSev || f.severity === fSev) &&
       (!fCompany || f.client === fCompany) &&
       (!fAudit || String(f.checklist) === fAudit) &&
-      (!fStandard || (() => { const c = checklists.find(c => String(c.id) === String(f.checklist)); return c && `${c.standard_code || c.type_label || 'Standard'}${c.standard_part ? ` - ${c.standard_part}` : ''}`.trim() === fStandard; })()) &&
+      (!fStandard ||
+        getStandardLabel(
+          checklists.find(c => String(c.id) === String(f.checklist))
+        ) === fStandard
+      ) &&
       (!q || `${f.title} ${f.checklist_title} ${f.requirement_label} ${f.client || ''}`.toLowerCase().includes(q)))
-    .sort((a, b) => (SEV_ORDER[a.severity] ?? 9) - (SEV_ORDER[b.severity] ?? 9)), [findings, fStatus, fSev, fCompany, fStandard, fAudit, q, checklists]);
+      .sort((a, b) => (SEV_ORDER[a.severity] ?? 9) - (SEV_ORDER[b.severity] ?? 9)),
+      [findings, fStatus, fSev, fCompany, fStandard, fAudit, q, checklists]);
   const fCounts = useMemo(() => ({
     open: findings.filter(f => f.status === 'open').length,
     in_remediation: findings.filter(f => f.status === 'in_remediation').length,

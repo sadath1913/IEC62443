@@ -251,9 +251,10 @@ async function generatePDF(checklist, phases, answers) {
 // ─────────────────────────────────────────────────────────────
 //  PhaseUploadSection — shared upload at the phase level
 // ─────────────────────────────────────────────────────────────
-function PhaseUploadSection({ phase, checklistId, allFiles, readOnly, onFileAdded, onFileRemoved }) {
+function PhaseUploadSection({ phase, checklistId, allFiles, readOnly, onFileAdded, onFileRemoved, defaultExpanded = true }) {
   const [uploading, setUploading] = useState(false);
   const [uploadErr, setUploadErr] = useState('');
+  const [expanded, setExpanded] = useState(defaultExpanded);
   const phaseKey   = `phase_${phase.id ?? phase.label}`;
   const phaseFiles = allFiles.filter(f => f.question_key === phaseKey);
   const fmt = fmtBytes;
@@ -284,18 +285,24 @@ function PhaseUploadSection({ phase, checklistId, allFiles, readOnly, onFileAdde
   if (readOnly && phaseFiles.length === 0) return null;
 
   return (
-    <div className="bg-white border border-dashed border-slate-300 rounded-lg px-4 py-3 mb-5 shadow-sm dark:bg-slate-900 dark:border-slate-600">
-      <div className="flex items-center gap-2 text-[13px] font-semibold text-gray-700 mb-2.5 dark:text-gray-300">
-        <svg width="13" height="13" viewBox="0 0 13 13" fill="none" className="text-blue-600 flex-shrink-0 dark:text-blue-400">
-          <path d="M3 2h7l3 3v7H3V2z" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round"/>
-          <path d="M10 2v4h3" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round"/>
-        </svg>
-        <span>Section Attachments <em className="font-normal italic text-gray-400 text-xs not-italic dark:text-gray-500">(shared for all questions in this section)</em></span>
-      </div>
+    <div className={`qs-section-attachments bg-white border border-dashed border-slate-300 rounded-lg px-3 py-2 mb-3 shadow-sm dark:bg-slate-900 dark:border-slate-600 ${expanded ? 'is-expanded' : 'is-collapsed'}`}>
+      <button type="button" className="qs-section-attachments-toggle w-full flex items-center justify-between gap-3 text-left" aria-expanded={expanded} onClick={() => setExpanded(v => !v)}>
+        <span className="flex items-center gap-2 text-[12px] font-semibold text-gray-700 dark:text-gray-300">
+          <svg width="13" height="13" viewBox="0 0 13 13" fill="none" className="text-blue-600 flex-shrink-0 dark:text-blue-400">
+            <path d="M3 2h7l3 3v7H3V2z" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round"/>
+            <path d="M10 2v4h3" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round"/>
+          </svg>
+          <span>Section Attachments <em className="font-normal italic text-gray-400 text-xs not-italic dark:text-gray-500">(shared for all questions in this section)</em></span>
+          <span className="font-normal text-[11px] text-slate-500">{phaseFiles.length} {phaseFiles.length === 1 ? 'document' : 'documents'} attached</span>
+        </span>
+        <span aria-hidden="true" className="qs-attachment-chevron text-slate-500 text-sm">{expanded ? '⌃' : '⌄'}</span>
+      </button>
+      {expanded && (
+        <div className="qs-section-attachments-content pt-2">
       {phaseFiles.length > 0 && (
         <div className="flex flex-col gap-1.5 mb-2">
           {phaseFiles.map(f => (
-            <div key={f.id} className="flex items-center gap-2.5 px-3.5 py-2 bg-white border border-gray-200 rounded text-[13px] text-gray-500 dark:bg-gray-900 dark:border-gray-700 dark:text-gray-500">
+            <div key={f.id} className="flex items-center gap-2.5 px-2.5 py-1.5 bg-white border border-gray-200 rounded text-[12px] text-gray-500 dark:bg-gray-900 dark:border-gray-700 dark:text-gray-500">
               <svg width="14" height="14" viewBox="0 0 14 14" fill="none" className="flex-shrink-0">
                 <path d="M3 2h8l2 2v9H3V2z" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round"/>
               </svg>
@@ -329,6 +336,9 @@ function PhaseUploadSection({ phase, checklistId, allFiles, readOnly, onFileAdde
           {uploadErr && <p className="text-[13px] text-red-600 bg-red-50 px-3 py-1.5 rounded mt-1.5 dark:text-red-400 dark:bg-red-400/10">{uploadErr}</p>}
         </>
       )}
+
+        </div>
+      )}
     </div>
   );
 }
@@ -349,7 +359,7 @@ export function findNaMissing(answers) {
 }
 const NA_MSG = 'Add a justification note for every Not Applicable answer — your changes will save once each N/A has a reason.';
 
-export function QuestionCard({ q, phase, subtype, requirement, answers, setAns, readOnly, checklistId, allFiles, allQuestions, onFileAdded, onFileUpdated, onFileRemoved, questionScore, questionMaxScore, evidenceEnabled = true }) {
+export function QuestionCard({ q, phase, subtype, requirement, answers, setAns, readOnly, checklistId, allFiles, allQuestions, onFileAdded, onFileUpdated, onFileRemoved, onCreateFinding, questionScore, questionMaxScore, evidenceEnabled = true }) {
   const [uploading, setUploading] = useState(false);
   const [uploadErr, setUploadErr] = useState('');
   const [linking, setLinking]     = useState(false);
@@ -458,12 +468,12 @@ export function QuestionCard({ q, phase, subtype, requirement, answers, setAns, 
   const fmt = fmtBytes;
 
   return (
-    <div id={`q-${qKey}`} className={`relative bg-white border border-slate-200 border-l-4 rounded-lg px-6 py-5 flex flex-col gap-4 transition-all shadow-[0_1px_2px_rgba(15,23,42,0.05)] hover:shadow-md hover:border-slate-300 dark:bg-slate-900 dark:border-slate-700/80 dark:hover:border-slate-600 dark:shadow-none ${
+    <div id={`q-${qKey}`} className={`relative bg-white border border-slate-200 border-l-4 rounded-lg px-4 py-3 flex flex-col gap-2.5 transition-all shadow-[0_1px_2px_rgba(15,23,42,0.05)] hover:shadow-md hover:border-slate-300 dark:bg-slate-900 dark:border-slate-700/80 dark:hover:border-slate-600 dark:shadow-none ${
         compVal==='yes' ? 'border-l-emerald-500' : (compVal==='partial'||compVal==='partially') ? 'border-l-amber-500' : compVal==='no' ? 'border-l-red-500' : compVal==='na' ? 'border-l-blue-400' : 'border-l-slate-300 dark:border-l-slate-600'
       } ${readOnly ? 'opacity-90' : ''}`}>
       <div className="flex items-baseline gap-2.5 flex-wrap">
+        {onCreateFinding && <button type="button" onClick={() => onCreateFinding(q)} className="ml-auto order-last inline-flex items-center gap-1.5 rounded-md border border-blue-300 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-50 dark:border-blue-500/40 dark:text-blue-300 dark:hover:bg-blue-500/10" title="Create finding from this question">⚑ Finding</button>}
         {q.ref && <span className="font-mono text-[11px] font-semibold tracking-wider text-blue-700 bg-blue-50 border border-blue-100 px-2 py-0.5 rounded flex-shrink-0 dark:text-blue-300 dark:bg-blue-500/10 dark:border-blue-400/20">{q.ref}</span>}
-        <h3 className="text-[17px] font-semibold text-slate-900 leading-snug dark:text-slate-100">{q.title}</h3>
         {SHOW_SCORES && questionMaxScore > 0 && (
           <span className={`ml-auto flex-shrink-0 font-mono text-[11px] font-bold tracking-wide px-2.5 py-0.5 rounded-[20px] border transition-colors ${
             questionScore > 0 ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-400/10 dark:text-emerald-400 dark:border-emerald-400/25' : 'bg-gray-100 text-gray-400 border-gray-200 dark:bg-gray-700 dark:text-gray-500 dark:border-gray-700'
@@ -483,12 +493,6 @@ export function QuestionCard({ q, phase, subtype, requirement, answers, setAns, 
               BR
             </span>
           ) : null}
-          {requirement.label && (
-            <span className="font-mono text-[11px] text-gray-500 dark:text-gray-400">{requirement.label}</span>
-          )}
-          {requirement.title && (
-            <span className="text-xs text-gray-500 truncate dark:text-gray-400">{requirement.title}</span>
-          )}
           {requirement.foundational_req != null && (
             <span className="font-mono text-[10px] font-bold tracking-wider uppercase px-2 py-0.5 rounded border bg-teal-50 text-teal-700 border-teal-200 dark:bg-teal-400/10 dark:text-teal-400 dark:border-teal-400/25"
               title={`Foundational Requirement FR${requirement.foundational_req}${requirement.min_sl != null ? ` — applies from SL${requirement.min_sl}` : ''}`}>
@@ -497,10 +501,10 @@ export function QuestionCard({ q, phase, subtype, requirement, answers, setAns, 
           )}
         </div>
       )}
-      <p className="text-sm font-normal text-slate-600 leading-relaxed -mt-1 max-w-5xl dark:text-slate-300">{q.text}</p>
+      <p className="text-[14px] font-semibold text-slate-900 leading-snug -mt-1 max-w-5xl dark:text-slate-100">{q.text}</p>
 
       {(q.guidance || q.evidence_required) && (
-        <div className="flex flex-col gap-1.5 bg-slate-50 border border-slate-200 border-l-[3px] border-l-blue-500 rounded-md px-4 py-3 dark:bg-slate-800/60 dark:border-slate-700 dark:border-l-blue-400">
+        <div className="flex flex-col gap-1.5 bg-slate-50 border border-slate-200 border-l-[3px] border-l-blue-500 rounded-md px-3 py-2 dark:bg-slate-800/60 dark:border-slate-700 dark:border-l-blue-400">
           {q.guidance && (
             <p className="text-[13px] text-gray-600 leading-relaxed dark:text-gray-300">
               <strong className="text-gray-800 dark:text-gray-100">Guidance: </strong>{q.guidance}
@@ -789,6 +793,9 @@ export default function Questions() {
   const [loadingPhases, setLoadingPhases] = useState(false);
   const [answers,       setAnswers]       = useState({});
   const [phaseIdx,      setPhaseIdx]      = useState(0);
+  const [assessmentView, setAssessmentView] = useState('single'); // 'single' | 'list'
+  const [activeQuestionIndex, setActiveQuestionIndex] = useState(0);
+  const [autoNext, setAutoNext] = useState(true);
   const [loadState,     setLoadState]     = useState('loading'); // 'loading'|'ok'|'error'
 
   const [saving,     setSaving]     = useState(false);
@@ -1045,7 +1052,13 @@ export default function Questions() {
     done: 'bg-slate-500 border-slate-600 text-white',
     todo: 'bg-white border-slate-300 text-slate-500 dark:bg-slate-800 dark:border-slate-600 dark:text-slate-400',
   };
-  const jumpToQuestion = qid => document.getElementById(`q-${qid}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  const jumpToQuestion = qid => {
+    const qs = currentPhase?.questions || [];
+    const idx = qs.findIndex(q => String(q.id) === String(qid));
+    if (idx >= 0) setActiveQuestionIndex(idx);
+    if (assessmentView === 'list') document.getElementById(`q-${qid}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+  const createFindingFromQuestion = q => { const req = reqByQid[String(q.id)]; navigate(`/audits/${id}/findings`, { state: { source: 'checklist-question', checklistId: id, questionId: q.id, questionRef: q.ref || '', questionTitle: q.title || '', questionText: q.text || '', phaseLabel: currentPhase?.label || '', requirementId: req?.id || req?.requirement_id || null, requirementLabel: req?.label || '' } }); };
 
   const totalQ  = allQs.length;
   const pct     = totalQ ? Math.round((counts.answered / totalQ) * 100) : 0;
@@ -1154,6 +1167,7 @@ export default function Questions() {
 
   const goToPhase = idx => {
     setPhaseIdx(Math.max(0, Math.min(phases.length - 1, idx)));
+    setActiveQuestionIndex(0);
     window.scrollTo({ top: 0, behavior: 'smooth' });
     panelRef.current?.scrollTo?.({ top: 0, behavior: 'smooth' });
   };
@@ -1214,6 +1228,45 @@ export default function Questions() {
     }
   };
 
+  const currentPhase = phases[phaseIdx];
+
+  // Keyboard navigation is question-only (never changes SPE/phase). Ignore typing contexts.
+  useEffect(() => {
+    if (assessmentView !== 'single' || !currentPhase) return;
+    const onKeyDown = (event) => {
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      const target = event.target;
+      const tag = target?.tagName?.toLowerCase();
+      if (target?.isContentEditable || ['input', 'textarea', 'select'].includes(tag)) return;
+      const questions = (currentPhase.questions || []).filter(q => {
+        if (qSearch.trim()) {
+          const needle = qSearch.trim().toLowerCase();
+          const hay = [q.ref, q.title, q.text, reqByQid[String(q.id)]?.label, reqByQid[String(q.id)]?.title].join(' ').toLowerCase();
+          if (!hay.includes(needle)) return false;
+        }
+        const comp = answers[`${q.id}_compliance`] || answers[q.id] || '';
+        if (qStatus === 'unanswered' && comp) return false;
+        if (qStatus && qStatus !== 'unanswered' && comp !== qStatus) return false;
+        const n = (allFiles || []).filter(f => f.is_current !== false &&
+          (String(f.question_key) === String(q.id) || (f.linked_question_keys || []).map(String).includes(String(q.id)))).length;
+        if (qEvidence === 'with' && n === 0) return false;
+        if (qEvidence === 'without' && n > 0) return false;
+        return true;
+      });
+      if (!questions.length) return;
+      const currentIndex = Math.min(activeQuestionIndex, questions.length - 1);
+      if (event.key === 'ArrowLeft' && currentIndex > 0) {
+        event.preventDefault();
+        setActiveQuestionIndex(currentIndex - 1);
+      } else if (event.key === 'ArrowRight' && currentIndex < questions.length - 1) {
+        event.preventDefault();
+        setActiveQuestionIndex(currentIndex + 1);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [assessmentView, currentPhase, activeQuestionIndex, qSearch, qStatus, qEvidence, answers, allFiles, reqByQid]);
+
   // ─────────────────────────────────────────────────────────────────────────────
   //  Loading / error screens
   // ─────────────────────────────────────────────────────────────────────────────
@@ -1243,7 +1296,7 @@ export default function Questions() {
     </div>
   );
 
-  const currentPhase = phases[phaseIdx];
+
 
   // ─────────────────────────────────────────────────────────────────────────────
   //  Main render
@@ -1450,6 +1503,31 @@ export default function Questions() {
               <div className="mt-1.5 text-xs text-slate-500 tabular-nums dark:text-slate-400">{counts.answered} of {totalQ} questions answered</div>
             </div>
 
+            {currentPhase && (currentPhase.questions || []).length > 0 && (
+              <div className="px-5 py-4 border-t border-slate-200 dark:border-slate-700/80" data-testid="question-map">
+                <div className="pb-2 text-[11px] font-semibold uppercase tracking-[.08em] text-slate-500 dark:text-slate-400">Questions in this section</div>
+                <div className="flex flex-wrap gap-1.5">
+                  {(currentPhase.questions || []).map((q, qi) => {
+                    const st = navStatus(q);
+                    return (
+                      <button key={q.id} type="button" onClick={() => jumpToQuestion(q.id)}
+                        title={`${q.ref ? q.ref + ' · ' : ''}${q.title || ''}`}
+                        className={`h-7 min-w-[28px] px-1.5 rounded-md border text-[11px] font-semibold tabular-nums transition-transform hover:-translate-y-px ${NAV_CHIP[st]}`}>
+                        {qi + 1}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="mt-3 grid grid-cols-2 gap-x-3 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400">
+                  {[['yes','Yes'],['par','Partial'],['no','No'],['na','N/A'],['done','Answered'],['todo','Unanswered']].map(([k, l]) => (
+                    <span key={k} className="inline-flex items-center gap-1.5">
+                      <span className={`inline-block h-2.5 w-2.5 rounded-sm border ${NAV_CHIP[k]}`} />{l}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
             <nav className="px-3 py-3" aria-label="Sections">
               <div className="px-2 pb-2 text-[11px] font-semibold uppercase tracking-[.08em] text-slate-500 dark:text-slate-400">Sections</div>
               <ul className="flex flex-col gap-1">
@@ -1483,57 +1561,13 @@ export default function Questions() {
                 })}
               </ul>
             </nav>
-
-            {currentPhase && (currentPhase.questions || []).length > 0 && (
-              <div className="px-5 py-4 border-t border-slate-200 dark:border-slate-700/80" data-testid="question-map">
-                <div className="pb-2 text-[11px] font-semibold uppercase tracking-[.08em] text-slate-500 dark:text-slate-400">Questions in this section</div>
-                <div className="flex flex-wrap gap-1.5">
-                  {(currentPhase.questions || []).map((q, qi) => {
-                    const st = navStatus(q);
-                    return (
-                      <button key={q.id} type="button" onClick={() => jumpToQuestion(q.id)}
-                        title={`${q.ref ? q.ref + ' · ' : ''}${q.title || ''}`}
-                        className={`h-7 min-w-[28px] px-1.5 rounded-md border text-[11px] font-semibold tabular-nums transition-transform hover:-translate-y-px ${NAV_CHIP[st]}`}>
-                        {qi + 1}
-                      </button>
-                    );
-                  })}
-                </div>
-                <div className="mt-3 grid grid-cols-2 gap-x-3 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400">
-                  {[['yes','Yes'],['par','Partial'],['no','No'],['na','N/A'],['done','Answered'],['todo','Unanswered']].map(([k, l]) => (
-                    <span key={k} className="inline-flex items-center gap-1.5">
-                      <span className={`inline-block h-2.5 w-2.5 rounded-sm border ${NAV_CHIP[k]}`} />{l}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            )}
           </aside>
         )}
 
         <div className="flex flex-col flex-1 min-w-0 min-h-0">
 
-        {/* ── Tab rail (narrow screens; the left navigator replaces it on wide screens) ── */}
-        {!loadingPhases && phases.length > 0 && (
-          <div className="lg:hidden flex-shrink-0 bg-slate-100 border-b border-slate-200 px-4 flex overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden dark:bg-slate-900/80 dark:border-slate-700/80">
-            {phases.map((p, i) => (
-              <button key={p.id ?? i}
-                className={`flex-shrink-0 relative flex flex-col items-start gap-0.5 px-5 py-2.5 bg-transparent border-none border-b-2 cursor-pointer transition-colors whitespace-nowrap ${
-                  phaseIdx===i
-                    ? 'text-blue-700 border-b-blue-600 bg-white dark:text-blue-300 dark:border-b-blue-400 dark:bg-slate-800'
-                    : 'text-slate-500 border-b-transparent hover:text-slate-800 hover:bg-white/70 dark:text-slate-400 dark:hover:text-slate-200 dark:hover:bg-slate-800/60'
-                }`}
-                onClick={() => goToPhase(i)}>
-                <span className="text-[10px] font-semibold tabular-nums tracking-wider uppercase opacity-70">{String(i+1).padStart(2,'0')}</span>
-                <span className="text-xs font-semibold">{p.label}</span>
-                {phaseAnswered(p) && <span className="absolute top-2 right-2 w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-slate-100 dark:bg-emerald-400 dark:ring-slate-900" />}
-              </button>
-            ))}
-          </div>
-        )}
-
         {/* ── Questions panel ── */}
-        <div ref={panelRef} className="flex-1 overflow-y-auto px-4 sm:px-8 xl:px-12 pt-6 pb-20">
+        <div ref={panelRef} data-testid="questions-panel" className="flex-1 min-h-0 flex flex-col overflow-hidden px-3 sm:px-5 xl:px-8 pt-3 pb-4">
 
           {/* Empty — no phases */}
           {!loadingPhases && phases.length === 0 && (
@@ -1561,9 +1595,9 @@ export default function Questions() {
           {/* with no questions */}
           {!loadingPhases && phases.length > 0 && currentPhase && (currentPhase.questions||[]).length === 0 && (
             <div className="max-w-[1500px] mx-auto animate-fade-up" key={phaseIdx}>
-              <div className="flex items-center gap-3.5 mb-5 pb-4 border-b border-slate-300 dark:border-slate-700">
+              <div className="flex items-center gap-2.5 mb-3 pb-2 border-b border-slate-300 dark:border-slate-700">
                 <span className="text-[11px] font-bold tabular-nums tracking-[.1em] text-white bg-blue-700 px-2.5 py-1 rounded-md whitespace-nowrap dark:bg-blue-600">{String(phaseIdx+1).padStart(2,'0')}</span>
-                <h2 className="text-xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">{currentPhase.label}</h2>
+                <h2 className="text-base font-semibold tracking-tight text-slate-900 dark:text-slate-100">{currentPhase.label}</h2>
               </div>
               <div className="flex flex-col items-center gap-3.5 py-8 px-6 text-center bg-gray-50 border border-dashed border-gray-300 rounded-xl mb-6 dark:bg-gray-800 dark:border-gray-700">
                 <p className="text-[15px] text-gray-600 leading-relaxed dark:text-gray-300">No questions in this phase yet.</p>
@@ -1571,27 +1605,23 @@ export default function Questions() {
                   Add questions in Type Builder →
                 </button>
               </div>
-              <div className="flex items-center gap-3 pt-5 mt-2 border-t border-slate-300 dark:border-slate-700">
-                <button className="btn-secondary" onClick={() => goToPhase(phaseIdx-1)} disabled={phaseIdx===0}>← Previous</button>
-                <span className="flex-1 text-center text-xs font-medium tabular-nums text-slate-500 tracking-wide dark:text-slate-400">{phaseIdx+1} / {phases.length}</span>
-                {phaseIdx < phases.length-1
-                  ? <button className="btn-primary" onClick={() => goToPhase(phaseIdx+1)}>Next →</button>
-                  : !readOnly && (
-                    <button className="btn-primary" onClick={() => doSave(true)} disabled={saving}>
-                      {saving ? 'Submitting…' : 'Submit Audit ›'}
-                    </button>
-                  )
-                }
-              </div>
+              {!readOnly && phaseIdx === phases.length - 1 && (
+                <div className="flex justify-end pt-3 mt-2 border-t border-slate-300 dark:border-slate-700 flex-shrink-0">
+                  <button className="btn-primary" onClick={() => doSave(true)} disabled={saving}>
+                    {saving ? 'Submitting…' : 'Submit Audit ›'}
+                  </button>
+                </div>
+              )}
             </div>
           )}
 
           {/* Normal phase with questions */}
           {!loadingPhases && phases.length > 0 && currentPhase && (currentPhase.questions||[]).length > 0 && (
-            <div className="max-w-[1500px] mx-auto animate-fade-up" key={phaseIdx}>
-              <div className="flex items-center gap-3.5 mb-5 pb-4 border-b border-slate-300 dark:border-slate-700">
+            <div className="max-w-[1500px] mx-auto qs-phase-content flex flex-col flex-1 min-h-0 w-full" key={phaseIdx}>
+              <div className={assessmentView === 'single' ? "qs-phase-sticky qs-single-sticky-group" : "qs-phase-sticky"}>
+              <div className="flex items-center gap-2.5 mb-3 pb-2 border-b border-slate-300 dark:border-slate-700">
                 <span className="text-[11px] font-bold tabular-nums tracking-[.1em] text-white bg-blue-700 px-2.5 py-1 rounded-md whitespace-nowrap dark:bg-blue-600">{String(phaseIdx+1).padStart(2,'0')}</span>
-                <h2 className="text-xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">{currentPhase.label}</h2>
+                <h2 className="text-base font-semibold tracking-tight text-slate-900 dark:text-slate-100">{currentPhase.label}</h2>
                 {(() => {
                   const ps = phaseScores.find(p => p.phaseId === currentPhase.id);
                   if (!SHOW_SCORES || !ps || ps.max === 0) return null;
@@ -1604,6 +1634,10 @@ export default function Questions() {
                     </div>
                   );
                 })()}
+                <div className="ml-auto inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white p-1 shadow-sm dark:bg-slate-900 dark:border-slate-700/80" data-testid="assessment-view-toggle">
+                  <button type="button" onClick={() => setAssessmentView('single')} aria-pressed={assessmentView === 'single'} className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-semibold transition-all ${assessmentView === 'single' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'}`}><span aria-hidden="true">▣</span> Single</button>
+                  <button type="button" onClick={() => setAssessmentView('list')} aria-pressed={assessmentView === 'list'} className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-semibold transition-all ${assessmentView === 'list' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'}`}><span aria-hidden="true">☷</span> List</button>
+                </div>
               </div>
 
               {/* Phase 2 (SL): zone banner — this checklist assesses one zone/conduit */}
@@ -1619,58 +1653,22 @@ export default function Questions() {
                 </div>
               )}
 
-              {/* Phase-level shared upload */}
-              <PhaseUploadSection
-                phase={currentPhase}
-                checklistId={id}
-                allFiles={allFiles}
-                readOnly={readOnly}
-                onFileAdded={handleFileAdded}
-                onFileRemoved={handleFileRemoved}
-              />
+              {/* Shared section attachment bar stays in the fixed header.
+                  Single View opens it; List View keeps it compact/collapsed. */}
+              {(assessmentView === 'single' || assessmentView === 'list') && (
+                <PhaseUploadSection
+                  phase={currentPhase}
+                  checklistId={id}
+                  allFiles={allFiles}
+                  readOnly={readOnly}
+                  onFileAdded={handleFileAdded}
+                  onFileRemoved={handleFileRemoved}
+                  defaultExpanded={assessmentView === 'single'}
+                />
+              )}
+              </div>
 
-              {/* UR-11 — search & filter requirements / evidence while assessing */}
-              {(() => {
-                const filtersOn = Boolean(qSearch.trim() || qStatus || qEvidence);
-                const reqText = q => [q.ref, q.title, q.text, reqByQid[String(q.id)]?.label, reqByQid[String(q.id)]?.title,
-                  ...(allFiles || []).filter(f => String(f.question_key) === String(q.id) || (f.linked_question_keys || []).map(String).includes(String(q.id)))
-                    .map(f => `${f.original_name} ${f.title || ''} ${f.description || ''}`)].join(' ').toLowerCase();
-                const keep = q => {
-                  if (qSearch.trim() && !reqText(q).includes(qSearch.trim().toLowerCase())) return false;
-                  const comp = answers[`${q.id}_compliance`] || answers[q.id] || '';
-                  if (qStatus === 'unanswered' && comp) return false;
-                  if (qStatus && qStatus !== 'unanswered' && comp !== qStatus) return false;
-                  const n = (allFiles || []).filter(f => f.is_current !== false &&
-                    (String(f.question_key) === String(q.id) || (f.linked_question_keys || []).map(String).includes(String(q.id)))).length;
-                  if (qEvidence === 'with' && n === 0) return false;
-                  if (qEvidence === 'without' && n > 0) return false;
-                  return true;
-                };
-                const shown = (currentPhase.questions || []).filter(keep).length;
-                return (
-                  <div className="flex flex-wrap items-center gap-2 mb-5 p-3 rounded-lg bg-white border border-slate-200 shadow-sm dark:bg-slate-900 dark:border-slate-700/80" data-testid="question-filters">
-                    <input value={qSearch} onChange={e => setQSearch(e.target.value)} placeholder="Search requirements & evidence…"
-                      aria-label="Search requirements and evidence"
-                      className="text-sm px-3 py-1.5 w-72 max-w-full" />
-                    <select value={qStatus} onChange={e => setQStatus(e.target.value)} aria-label="Filter by answer"
-                      className="text-sm px-2 py-1.5 !w-auto">
-                      <option value="">Any answer</option><option value="unanswered">Unanswered</option>
-                      <option value="yes">Yes</option><option value="partially">Partially</option>
-                      <option value="no">No</option><option value="na">N/A</option>
-                    </select>
-                    <select value={qEvidence} onChange={e => setQEvidence(e.target.value)} aria-label="Filter by evidence"
-                      className="text-sm px-2 py-1.5 !w-auto">
-                      <option value="">Evidence: any</option><option value="with">Has evidence</option><option value="without">Missing evidence</option>
-                    </select>
-                    {filtersOn && (<>
-                      <span className="text-xs text-gray-500 dark:text-gray-400">{shown} of {(currentPhase.questions || []).length} shown</span>
-                      <button className="text-xs text-blue-700 dark:text-blue-400 underline" onClick={() => { setQSearch(''); setQStatus(''); setQEvidence(''); }}>Clear</button>
-                    </>)}
-                  </div>
-                );
-              })()}
-
-              <div className="flex flex-col gap-5 mb-8">
+              <div className="qs-list-question-scroll flex flex-col gap-4 flex-1 min-h-0 overflow-y-auto overscroll-contain pr-1">
                 {(() => {
                   // Maturity assessor sets are rendered by STABLE ids: each requirement's assessor set is placed
                   // directly after the last (visible) question that belongs to that requirement (req.questions).
@@ -1694,7 +1692,10 @@ export default function Questions() {
                   if (qEvidence === 'without' && n > 0) return false;
                   return true;
                   };
-                  const visible = (currentPhase.questions || []).filter(keep);
+                  const filteredQuestions = (currentPhase.questions || []).filter(keep);
+                  const visible = assessmentView === 'single'
+                    ? (filteredQuestions.length ? [filteredQuestions[Math.min(activeQuestionIndex, filteredQuestions.length - 1)]] : [])
+                    : filteredQuestions;
                   const out = [];
                   placeAssessorSets(visible, reqByQid, mlOn).forEach(item => {
                     if (item.type === 'question') {
@@ -1704,7 +1705,8 @@ export default function Questions() {
                           phase={currentPhase}
                           subtype={phases._subtypeData}
                           requirement={reqByQid[String(q.id)]}
-                          answers={answers} setAns={setAns}
+                          answers={answers} setAns={(key, val) => { setAns(key, val); if (assessmentView === 'single' && autoNext && !readOnly && (key.endsWith('_compliance') || key.endsWith('_radio'))) { const sourceQs = filteredQuestions; const currentQ = sourceQs.findIndex(x => String(x.id) === String(q.id)); if (currentQ >= 0 && currentQ < sourceQs.length - 1) setActiveQuestionIndex(currentQ + 1); } }}
+                          onCreateFinding={createFindingFromQuestion}
                           readOnly={readOnly} checklistId={id}
                           evidenceEnabled={checklist?.features?.evidence_upload !== false}
                           allFiles={allFiles}
@@ -1737,7 +1739,36 @@ export default function Questions() {
                   });
                   return out;
                 })()}
+
+              {assessmentView === 'list' && (
+                <div className="qs-list-phase-navigation flex items-center justify-between gap-3 border-t border-slate-200 pt-3 mt-3 dark:border-slate-700" data-testid="list-phase-navigation">
+                  <button type="button" className="btn-secondary" onClick={() => { setPhaseIdx(Math.max(0, phaseIdx - 1)); setActiveQuestionIndex(0); }} disabled={phaseIdx <= 0}>← Previous SPE</button>
+                  <span className="text-xs text-slate-500">{phaseIdx + 1} / {phases.length} SPEs</span>
+                  <button type="button" className="btn-primary" onClick={() => { setPhaseIdx(Math.min(phases.length - 1, phaseIdx + 1)); setActiveQuestionIndex(0); }} disabled={phaseIdx >= phases.length - 1}>Next SPE →</button>
+                </div>
+              )}
               </div>
+
+              {assessmentView === 'single' && (currentPhase.questions || []).length > 0 && (() => {
+                const filtered = (currentPhase.questions || []).filter(q => {
+                  if (qSearch.trim()) { const needle = qSearch.trim().toLowerCase(); const hay = [q.ref, q.title, q.text, reqByQid[String(q.id)]?.label, reqByQid[String(q.id)]?.title].join(' ').toLowerCase(); if (!hay.includes(needle)) return false; }
+                  const comp = answers[`${q.id}_compliance`] || answers[q.id] || ''; if (qStatus === 'unanswered' && comp) return false; if (qStatus && qStatus !== 'unanswered' && comp !== qStatus) return false;
+                  const n = (allFiles || []).filter(f => f.is_current !== false && (String(f.question_key) === String(q.id) || (f.linked_question_keys || []).map(String).includes(String(q.id)))).length; if (qEvidence === 'with' && n === 0) return false; if (qEvidence === 'without' && n > 0) return false; return true;
+                });
+                const idx = Math.min(activeQuestionIndex, Math.max(0, filtered.length - 1));
+                return <div className="relative z-0 mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 shadow-sm dark:bg-slate-900 dark:border-slate-700/80" data-testid="single-question-navigation">
+                  <label className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 dark:text-slate-300"><input type="checkbox" checked={autoNext} onChange={e => setAutoNext(e.target.checked)} disabled={readOnly}/> Auto next <span className="text-xs text-slate-400" title="Automatically advance after selecting a compliance answer">ⓘ</span></label>
+                  <div className="flex items-center gap-2"><span className="text-xs font-semibold text-slate-600 dark:text-slate-300">Question {filtered.length ? idx + 1 : 0} of {filtered.length}</span>
+                    <button type="button" className="btn-secondary !px-2.5 !py-1.5 !text-xs" onClick={() => setActiveQuestionIndex(Math.max(0, idx - 1))} disabled={idx <= 0}>← Previous Question</button>
+                    <button type="button" className="btn-primary !px-2.5 !py-1.5 !text-xs" onClick={() => {
+                      if (idx < filtered.length - 1) setActiveQuestionIndex(idx + 1);
+                      else if (phaseIdx < phases.length - 1) { setPhaseIdx(phaseIdx + 1); setActiveQuestionIndex(0); }
+                    }} disabled={!filtered.length || (idx >= filtered.length - 1 && phaseIdx >= phases.length - 1)}>{idx >= filtered.length - 1 ? 'Next SPE →' : 'Next Question →'}</button>
+                  </div>
+                </div>;
+              })()}
+
+
 
               {/* ── Phase 1 (ML): per-requirement maturity for this phase ── */}
               {checklist?.features?.ml_enabled && (
@@ -1787,22 +1818,13 @@ export default function Questions() {
                 </div>
               )}
 
-              <div className="flex items-center gap-3 pt-5 mt-2 border-t border-slate-300 dark:border-slate-700">
-                <button className="btn-secondary" onClick={() => goToPhase(phaseIdx-1)} disabled={phaseIdx===0 || saving}>
-                  ← Previous
-                </button>
-                <span className="flex-1 text-center text-xs font-medium tabular-nums text-slate-500 tracking-wide dark:text-slate-400">{phaseIdx+1} / {phases.length}</span>
-                {phaseIdx < phases.length-1
-                  ? <button className="btn-primary" onClick={() => goToPhase(phaseIdx+1)} disabled={saving}>
-                      Next →
-                    </button>
-                  : !readOnly && (
-                    <button className="btn-primary" onClick={() => doSave(true)} disabled={saving}>
-                      {saving ? 'Submitting…' : 'Submit Audit ›'}
-                    </button>
-                  )
-                }
-              </div>
+              {!readOnly && phaseIdx === phases.length - 1 && (
+                <div className="flex justify-end pt-5 mt-2 border-t border-slate-300 dark:border-slate-700">
+                  <button className="btn-primary" onClick={() => doSave(true)} disabled={saving}>
+                    {saving ? 'Submitting…' : 'Submit Audit ›'}
+                  </button>
+                </div>
+              )}
             </div>
           )}
 

@@ -952,7 +952,39 @@ def import_subtype_template_view(request, subtype_id):
                 field_types, options = _import_parse_response_type(
                     _import_cell(row, idx.get('response_type')))
                 guidance          = _import_cell(row, idx.get('guidance'))
-                evidence_required = _import_cell(row, idx.get('evidence_required'))
+                # Read and normalize Evidence Required from Excel
+                evidence_raw = _import_cell(row, idx.get('evidence_required'))
+
+                evidence_value = str(evidence_raw or '').strip()
+
+                # Determine whether evidence upload is enabled
+                if evidence_value.lower() in ('yes', 'y', 'true', '1'):
+                    evidence_enabled = True
+                    evidence_description = ''
+
+                elif evidence_value.lower() in ('no', 'n', 'false', '0'):
+                    evidence_enabled = False
+                    evidence_description = ''
+
+                elif evidence_value:
+                    # Specific evidence document name, e.g. Risk Assessment Document
+                    evidence_enabled = True
+                    evidence_description = evidence_value
+
+                else:
+                    # Blank Excel cell
+                    evidence_enabled = False
+                    evidence_description = ''
+
+                # Configure file upload based on Excel evidence value
+                if evidence_enabled:
+                    if 'file' not in field_types:
+                        field_types.append('file')
+                else:
+                    field_types = [
+                        ft for ft in field_types
+                        if ft != 'file'
+                    ]
 
                 QuestionTemplate.objects.update_or_create(
                     phase=phase, requirement=requirement, ref=ref,
@@ -962,7 +994,8 @@ def import_subtype_template_view(request, subtype_id):
                         'field_types': field_types,
                         'options': options,
                         'guidance': guidance,
-                        'evidence_required': evidence_required,
+                        'evidence_required': evidence_description,
+                        'file_required': evidence_enabled,
                         'order': q_index - 1,
                     },
                 )
@@ -1122,9 +1155,10 @@ def _visible_checklists(user, params=None):
     if author:
         qs = qs.filter(author_id=author) if author.isdigit() else qs.filter(author__username__iexact=author)
 
+    # Filter by full IEC 62443 subtype label
     subtype = (params.get('subtype') or '').strip()
-    if subtype.isdigit():
-        qs = qs.filter(subtype=subtype)
+    if subtype:
+        qs = qs.filter(subtype_obj__label__iexact=subtype)
 
     group = (params.get('audit_group') or '').strip()
     if group:

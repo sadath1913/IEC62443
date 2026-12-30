@@ -229,6 +229,8 @@ export function QuestionModal({ question, phaseLabel, onSave, onClose }) {
     weightage:        question?.weightage        ?? 1.0,
     // File config
     file_required:    question?.file_required    || false,
+    // Evidence configuration
+    evidence_required: question?.evidence_required || '',
     allowed_types:    question?.allowed_types    || [],
     max_file_size_mb: question?.max_file_size_mb || 10,
     max_files:        question?.max_files        || 5,
@@ -417,6 +419,19 @@ export function QuestionModal({ question, phaseLabel, onSave, onClose }) {
         {/* File upload configuration (only when 'file' type selected) */}
         {form.field_types.includes('file') && (
           <div className="bg-gray-50 border border-gray-200 rounded-lg px-5 py-4 mb-[18px] dark:bg-gray-900 dark:border-gray-700">
+            <div className="mb-[18px]">
+              <label className="block font-mono text-[11px] font-semibold tracking-wider uppercase text-gray-700 mb-2 dark:text-gray-300">
+                Evidence Required
+              </label>
+
+              <input
+                type="text"
+                className="text-base py-2.5 px-3.5"
+                value={form.evidence_required}
+                onChange={e => set('evidence_required', e.target.value)}
+                placeholder="e.g. Risk Assessment Document"
+              />
+            </div>
             <div className="flex items-center gap-2.5 mb-3.5">
               <span className="text-red-600 font-bold dark:text-red-400">↑</span>
               <span className="text-[13px] font-bold text-gray-900 dark:text-gray-100">File Upload Configuration</span>

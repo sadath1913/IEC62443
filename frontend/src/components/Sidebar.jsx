@@ -124,7 +124,7 @@ const sections = [
     items: [
       { label: 'Conduct Audit', path: '/audit/new', icon: 'plus' },
       { label: 'View Audits', path: '/audits', icon: 'list' },
-      { label: 'Company Wise Audits', path: '/companies', icon: 'building' },
+      { label: 'Companies', path: '/companies', icon: 'building' },
       { label: 'Findings', path: '/tracker', icon: 'alert' },
     ],
   },

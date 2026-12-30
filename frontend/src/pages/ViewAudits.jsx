@@ -24,6 +24,10 @@ export default function ViewAudits() {
   const canExportReport = isAdmin || isSuperAdmin || isAuditor;
 
   const [audits,   setAudits]   = useState([]);
+  const [standards, setStandards] = useState([]);
+  const [companies, setCompanies] = useState([]);
+  const [company, setCompany] = useState('');
+  const [standard, setStandard] = useState('');
   const [query,    setQuery]    = useState('');
   const [loading,  setLoading]  = useState(true);
   const [fetchErr, setFetchErr] = useState('');
@@ -32,6 +36,15 @@ export default function ViewAudits() {
 
   // Server-side filters: status (incl. archived), site, system, audit cycle, sort
   const [status,  setStatus]  = useState('');
+  useEffect(() => {
+    api.get('/companies/').then(r => setCompanies(Array.isArray(r.data) ? r.data : (r.data?.results || []))).catch(() => setCompanies([]));
+    api.get('/types/').then(r => {
+      const groups = Array.isArray(r.data) ? r.data : (r.data?.results || []);
+      setStandards(groups.flatMap(group => (group.subtypes || []).map(st => ({
+        value: st.label, label: st.label || group.label
+      }))));
+    }).catch(() => setStandards([]));
+  }, []);
   const [site,    setSite]    = useState('');
   const [system,  setSystem]  = useState('');
   const [cycle,   setCycle]   = useState('');
@@ -47,7 +60,7 @@ export default function ViewAudits() {
     setFetchErr('');
     api.get('/checklists/', { params: {
       page: pageNum, page_size: PAGE_SIZE, search: query.trim() || undefined,
-      status: status || undefined, site: site || undefined, system: system || undefined,
+      status: status || undefined, company: company || undefined, subtype: standard || undefined, site: site || undefined, system: system || undefined,
       audit_cycle: cycle || undefined, ordering } })
       .then(r => {
         const rows = Array.isArray(r.data) ? r.data : (r.data.results || []);
@@ -63,18 +76,13 @@ export default function ViewAudits() {
   useEffect(() => {
     const t = setTimeout(() => load(1), 250);
     return () => clearTimeout(t);
-  }, [query, status, site, system, cycle, ordering]); // eslint-disable-line
+  }, [query, status, company, standard, site, system, cycle, ordering]); // eslint-disable-line
 
   const filtered = audits.filter(c => {
+    if (!query.trim()) return true;
     const q = query.toLowerCase();
-    return (
-      c.title.toLowerCase().includes(q) ||
-      c.client.toLowerCase().includes(q) ||
-      (c.subtype || '').toLowerCase().includes(q) ||
-      (c.system_name || '').toLowerCase().includes(q) ||
-      (c.audit_cycle || '').toLowerCase().includes(q) ||
-      (c.author_name || '').toLowerCase().includes(q)
-    );
+    return [c.title, c.client, c.subtype, c.system_name, c.audit_cycle, c.author_name]
+      .some(value => (value || '').toLowerCase().includes(q));
   });
 
   const requestDelete = (e, checklist) => {
@@ -168,6 +176,14 @@ export default function ViewAudits() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2 mb-4" data-testid="audit-filters">
+              <select className="w-48" value={company} onChange={e => setCompany(e.target.value)} aria-label="Company">
+                <option value="">All companies</option>
+                {companies.map(co => <option key={co.id} value={String(co.id)}>{co.name}</option>)}
+              </select>
+              <select className="w-48" value={standard} onChange={e => setStandard(e.target.value)} aria-label="Standard">
+                <option value="">All standards</option>
+                {standards.map((std, idx) => <option key={`${std.value}-${idx}`} value={std.value}>{std.label}</option>)}
+              </select>
               <select className="w-40" value={status} onChange={e => setStatus(e.target.value)} aria-label="Status">
                 <option value="">All statuses</option><option value="in_progress">In progress</option>
                 <option value="complete">Complete</option><option value="archived">Archived</option>

@@ -3,18 +3,19 @@
  * A FINDING is a problem the audit found. A FIX (remediation action) is a task to correct it.
  * Flow: 1) record the finding  →  2) add fixes (who + by when)  →  3) close the fixes, then close the finding.
  * Severity is mandatory; "Not applicable" needs a justification; archived audits are read-only.
- * (Layout redesigned for clarity — behaviour and API calls are unchanged.)
+ * (Styling lives in ../styles/Findings.css — behaviour and API calls are unchanged.)
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useLocation } from 'react-router-dom';
 import Navbar from '../components/Navbar';
 import api, { apiErrMsg } from '../api/axios';
 import { useAuth } from '../context/AuthContext';
 import { ACTION_STATUSES, SEVERITIES, SeverityChip, StatusChip, fmtDate } from '../utils/govUi';
+import '../styles/Findings.css';
 
 const EMPTY = { title: '', severity: '', requirement: '', observation: '', comment: '', recommendation: '' };
-const ERR_BOX = 'rounded-lg bg-red-500/10 border border-red-500/20 px-3 py-2 text-sm text-red-700 dark:text-red-400';
-const HINT = 'text-xs text-gray-500 dark:text-gray-400';
+const ERR_BOX = 'fd-error';
+const HINT = 'fd-hint';
 
 /* ── Plain-language "what happens next" for one finding ── */
 function nextStep(f) {
@@ -27,33 +28,28 @@ function nextStep(f) {
   return { tone: 'blue', text: `Next step: finish the remaining ${total - done} fix${total - done === 1 ? '' : 'es'}.` };
 }
 const TONE = {
-  gray:  'bg-gray-500/10 text-gray-700 border-gray-500/25 dark:text-gray-300',
-  green: 'bg-emerald-500/10 text-emerald-800 border-emerald-500/30 dark:text-emerald-300',
-  amber: 'bg-amber-500/10 text-amber-800 border-amber-500/30 dark:text-amber-300',
-  blue:  'bg-blue-500/10 text-blue-800 border-blue-500/30 dark:text-blue-300',
+  gray: 'fd-next-gray',
+  green: 'fd-next-green',
+  amber: 'fd-next-amber',
+  blue: 'fd-next-blue',
 };
 
 /* Card tint for the chosen severity (no severity = default card look). */
 const SEVERITY_TINT = {
-  critical: 'bg-red-50/90 border-red-300 dark:bg-red-500/10 dark:border-red-500/40',
-  high:     'bg-orange-50/90 border-orange-300 dark:bg-orange-500/10 dark:border-orange-500/40',
-  medium:   'bg-amber-50/90 border-amber-300 dark:bg-amber-500/10 dark:border-amber-500/40',
-  low:      'bg-blue-50/90 border-blue-300 dark:bg-blue-500/10 dark:border-blue-500/40',
-  info:     'bg-slate-100/90 border-slate-300 dark:bg-slate-500/10 dark:border-slate-500/40',
+  critical: 'fd-tint-critical',
+  high: 'fd-tint-high',
+  medium: 'fd-tint-medium',
+  low: 'fd-tint-low',
+  info: 'fd-tint-info',
 };
 
-/* Severity picker buttons: coloured outline until picked; the picked one fills solid. */
+/* Severity picker labels (colours come from .fd-sev-<value> in the stylesheet). */
 const SEVERITY_BTN = {
-  critical: { label: 'Critical', idle: 'border-red-400 text-red-700 hover:bg-red-50 dark:border-red-500/60 dark:text-red-400 dark:hover:bg-red-500/10',
-              on: 'bg-red-600 border-red-600 text-white' },
-  high:     { label: 'High', idle: 'border-orange-400 text-orange-700 hover:bg-orange-50 dark:border-orange-500/60 dark:text-orange-400 dark:hover:bg-orange-500/10',
-              on: 'bg-orange-500 border-orange-500 text-white' },
-  medium:   { label: 'Medium', idle: 'border-amber-400 text-amber-700 hover:bg-amber-50 dark:border-amber-500/60 dark:text-amber-400 dark:hover:bg-amber-500/10',
-              on: 'bg-amber-500 border-amber-500 text-white' },
-  low:      { label: 'Low', idle: 'border-blue-400 text-blue-700 hover:bg-blue-50 dark:border-blue-500/60 dark:text-blue-400 dark:hover:bg-blue-500/10',
-              on: 'bg-blue-600 border-blue-600 text-white' },
-  info:     { label: 'Info', idle: 'border-slate-400 text-slate-600 hover:bg-slate-100 dark:border-slate-500/60 dark:text-slate-300 dark:hover:bg-slate-500/10',
-              on: 'bg-slate-500 border-slate-500 text-white' },
+  critical: { label: 'Critical' },
+  high: { label: 'High' },
+  medium: { label: 'Medium' },
+  low: { label: 'Low' },
+  info: { label: 'Info' },
 };
 
 /* ── Create / edit a finding ── */
@@ -61,16 +57,16 @@ function FindingForm({ requirements, initial, onSave, onCancel, saving, error })
   const [f, setF] = useState({ ...EMPTY, ...initial });
   const set = k => e => setF(p => ({ ...p, [k]: e.target.value }));
   return (
-    <div className={`card flex flex-col gap-4 transition-colors duration-300 ${SEVERITY_TINT[f.severity] || ''}`}
+    <div className={`fd-card fd-form ${SEVERITY_TINT[f.severity] || ''}`}
       data-testid="finding-form" data-severity={f.severity || undefined}>
-      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-        <div className="min-w-0">
-          <h2 className="text-base font-semibold text-gray-900 dark:text-gray-100">{initial?.id ? 'Edit finding' : 'New finding'}</h2>
+      <div className="fd-form-head">
+        <div className="fd-form-intro">
+          <h2 className="fd-h2">{initial?.id ? 'Edit finding' : 'New finding'}</h2>
           <p className={HINT}>A finding is one problem you found during the audit. Describe it so someone else can understand it.</p>
         </div>
-        <div className="flex items-center gap-2 flex-wrap">
-          <span id="severity-label" className="text-xs font-semibold text-gray-600 dark:text-gray-300">How serious? *</span>
-          <div role="radiogroup" aria-labelledby="severity-label" data-testid="severity-select" className="flex flex-wrap gap-1.5">
+        <div className="fd-sev-wrap">
+          <span id="severity-label" className="fd-sev-label">How serious? *</span>
+          <div role="radiogroup" aria-labelledby="severity-label" data-testid="severity-select" className="fd-sev-group">
             {SEVERITIES.map(s => {
               const b = SEVERITY_BTN[s.value];
               const on = f.severity === s.value;
@@ -78,8 +74,7 @@ function FindingForm({ requirements, initial, onSave, onCancel, saving, error })
               return (
                 <button key={s.value} type="button" role="radio" aria-checked={on} title={s.label}
                   onClick={() => setF(p => ({ ...p, severity: s.value }))}
-                  className={`px-3 py-1 rounded-full border text-xs font-semibold transition-all ${
-                    on ? `${b.on} shadow-sm` : b.idle} ${dim ? 'opacity-50 hover:opacity-100' : ''}`}>
+                  className={`fd-sev fd-sev-${s.value} ${on ? 'is-on' : ''} ${dim ? 'is-dim' : ''}`}>
                   {b?.label || s.label}
                 </button>
               );
@@ -88,28 +83,28 @@ function FindingForm({ requirements, initial, onSave, onCancel, saving, error })
         </div>
       </div>
       {error && <div className={ERR_BOX}>{error}</div>}
-      <div className="field">
-        <label className="field-label">1. Short title *</label>
+      <div className="fd-field">
+        <label className="fd-flabel">1. Short title *</label>
         <input value={f.title} onChange={set('title')} placeholder="e.g. Shared admin account on engineering workstation" />
       </div>
-      <div className="field">
-        <label className="field-label">2. Which requirement is it about? (optional)</label>
+      <div className="fd-field">
+        <label className="fd-flabel">2. Which requirement is it about? (optional)</label>
         <select value={f.requirement || ''} onChange={set('requirement')}>
           <option value="">— The whole audit / not linked to one requirement —</option>
           {requirements.map(r => <option key={r.id} value={r.id}>{r.label}{r.title ? ` — ${r.title}` : ''}</option>)}
         </select>
       </div>
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-        <div className="field"><label className="field-label">What did you see?</label>
+      <div className="fd-grid-3">
+        <div className="fd-field"><label className="fd-flabel">What did you see?</label>
           <textarea rows={4} value={f.observation} onChange={set('observation')} placeholder="The facts: what you observed or what evidence showed." /></div>
-        <div className="field"><label className="field-label">Why does it matter? (comment)</label>
+        <div className="fd-field"><label className="fd-flabel">Why does it matter? (comment)</label>
           <textarea rows={4} value={f.comment} onChange={set('comment')} placeholder="Risk or context, if useful." /></div>
-        <div className="field"><label className="field-label">What should be done?</label>
+        <div className="fd-field"><label className="fd-flabel">What should be done?</label>
           <textarea rows={4} value={f.recommendation} onChange={set('recommendation')} placeholder="Your recommendation to fix it." /></div>
       </div>
-      <div className="flex justify-end gap-2">
-        <button className="btn" onClick={onCancel}>Cancel</button>
-        <button className="btn btn-primary" disabled={saving}
+      <div className="fd-form-actions">
+        <button className="fd-btn" onClick={onCancel}>Cancel</button>
+        <button className="fd-btn fd-btn-primary" disabled={saving}
           onClick={() => onSave({ ...f, requirement: f.requirement ? Number(f.requirement) : null })}>
           {saving ? 'Saving…' : 'Save finding'}
         </button>
@@ -123,25 +118,25 @@ function ActionRow({ a, readOnly, onChange, onDelete }) {
   const [note, setNote] = useState(a.closure_note || '');
   const closed = a.status === 'closed';
   return (
-    <li className={`rounded-lg border p-3 flex flex-col gap-2 ${a.is_overdue ? 'border-red-500/40 bg-red-500/5' : 'border-gray-200 dark:border-gray-700/70'}`} data-testid="action-row">
-      <div className="flex flex-wrap items-start gap-2">
-        <div className="min-w-[200px] flex-1">
-          <div className={`font-medium ${closed ? 'line-through text-gray-500 dark:text-gray-400' : 'text-gray-900 dark:text-gray-100'}`}>{a.title}</div>
+    <li className={`fd-action ${a.is_overdue ? 'is-overdue' : ''}`} data-testid="action-row">
+      <div className="fd-action-top">
+        <div className="fd-action-main">
+          <div className={`fd-action-title ${closed ? 'is-closed' : ''}`}>{a.title}</div>
           <div className={HINT}>Who: <strong>{a.owner_display || '—'}</strong> · Due: <strong>{fmtDate(a.due_date)}</strong></div>
         </div>
         <StatusChip value={a.status} overdue={a.is_overdue} />
       </div>
-      {closed && <div className="text-xs text-emerald-700 dark:text-emerald-400">Done on {fmtDate(a.closed_at)}{a.closed_by_name ? ` by ${a.closed_by_name}` : ''}{a.closure_note ? ` — “${a.closure_note}”` : ''}</div>}
+      {closed && <div className="fd-action-done">Done on {fmtDate(a.closed_at)}{a.closed_by_name ? ` by ${a.closed_by_name}` : ''}{a.closure_note ? ` — “${a.closure_note}”` : ''}</div>}
       {!readOnly && (
-        <div className="flex flex-wrap items-center gap-2">
-          <label className="text-xs text-gray-500 dark:text-gray-400 flex items-center gap-1.5">Progress
-            <select className="w-36" value={a.status} onChange={e => onChange(a, { status: e.target.value, closure_note: note })}>
+        <div className="fd-action-controls">
+          <label className="fd-inline-label">Progress
+            <select className="fd-w-36" value={a.status} onChange={e => onChange(a, { status: e.target.value, closure_note: note })}>
               {ACTION_STATUSES.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}
             </select>
           </label>
-          <input className="flex-1 min-w-[180px]" placeholder="Note when done (what was changed?)" value={note} onChange={e => setNote(e.target.value)}
+          <input className="fd-grow" placeholder="Note when done (what was changed?)" value={note} onChange={e => setNote(e.target.value)}
             aria-label="Closure note" onBlur={() => note !== (a.closure_note || '') && onChange(a, { closure_note: note })} />
-          <button className="btn btn-sm text-red-700 dark:text-red-400" onClick={() => onDelete(a)}>Delete fix</button>
+          <button className="fd-btn fd-btn-sm fd-btn-danger" onClick={() => onDelete(a)}>Delete fix</button>
         </div>
       )}
     </li>
@@ -205,74 +200,71 @@ function FindingCard({ f, readOnly, userId, reload, requirements, base, defaultO
   const pct = total ? Math.round((done / total) * 100) : 0;
 
   return (
-    <div className="card !p-0 overflow-hidden" data-testid="finding-card">
+    <div className="fd-card fd-fcard" data-testid="finding-card" data-severity={f.severity || undefined}>
       {/* Summary row — always visible */}
-      <button type="button" className="w-full text-left p-4 flex flex-col gap-2 hover:bg-slate-50/70 dark:hover:bg-slate-700/20"
-        aria-expanded={open} onClick={() => setOpen(o => !o)}>
-        <div className="flex flex-wrap items-center gap-2">
+      <button type="button" className="fd-fsummary" aria-expanded={open} onClick={() => setOpen(o => !o)}>
+        <div className="fd-fsummary-top">
           <SeverityChip value={f.severity} />
           <StatusChip value={f.status} />
-          <span className={`${HINT} ml-auto`}>{f.requirement_label || 'Whole audit'}</span>
-          <span className="text-gray-500 dark:text-gray-400" aria-hidden="true">{open ? '▾' : '▸'}</span>
+          <span className={`${HINT} fd-push`}>{f.requirement_label || 'Whole audit'}</span>
+          <span className={`fd-caret ${open ? 'is-open' : ''}`} aria-hidden="true">›</span>
         </div>
-        <div className="font-semibold text-gray-900 dark:text-gray-100">{f.title}</div>
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="flex items-center gap-2 min-w-[180px]">
-            <div className="h-1.5 w-28 rounded-full bg-gray-200 dark:bg-gray-700 overflow-hidden" role="img" aria-label={`${done} of ${total} fixes done`}>
-              <div className="h-full bg-emerald-500" style={{ width: `${pct}%` }} />
-            </div>
-            <span className={HINT}>{total === 0 ? 'No fixes yet' : `${done} of ${total} fixes done`}</span>
+        <div className="fd-ftitle">{f.title}</div>
+        <div className="fd-fprogress">
+          <div className="fd-bar" role="img" aria-label={`${done} of ${total} fixes done`}>
+            <span style={{ width: `${pct}%` }} />
           </div>
-          {f.overdue_actions > 0 && <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-red-600 text-white">{f.overdue_actions} OVERDUE</span>}
+          <span className={HINT}>{total === 0 ? 'No fixes yet' : `${done} of ${total} fixes done`}</span>
+          {f.overdue_actions > 0 && <span className="fd-overdue-pill">{f.overdue_actions} OVERDUE</span>}
         </div>
-        <div className={`text-xs rounded-md border px-2.5 py-1.5 ${TONE[step.tone]}`}>{step.text}</div>
+        <div className={`fd-next ${TONE[step.tone]}`}>{step.text}</div>
       </button>
 
       {open && (
-        <div className="flex flex-col gap-5 p-4 border-t border-gray-200/70 dark:border-gray-700/60">
+        <div className="fd-fbody">
           {err && <div className={ERR_BOX}>{err}</div>}
 
           {/* Part 1 — the problem */}
-          <section aria-label="The problem" className="flex flex-col gap-2">
-            <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100"><span className="text-blue-600 dark:text-blue-400">Part 1 ·</span> The problem</h3>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-sm">
-              <div><div className="field-label">What was seen</div><p className="whitespace-pre-wrap text-gray-700 dark:text-gray-300">{f.observation || '—'}</p></div>
-              <div><div className="field-label">Why it matters</div><p className="whitespace-pre-wrap text-gray-700 dark:text-gray-300">{f.comment || '—'}</p></div>
-              <div><div className="field-label">What should be done</div><p className="whitespace-pre-wrap text-gray-700 dark:text-gray-300">{f.recommendation || '—'}</p></div>
+          <section aria-label="The problem" className="fd-part">
+            <h3 className="fd-part-title"><span>Part 1 ·</span> The problem</h3>
+            <div className="fd-grid-3 fd-facts">
+              <div><div className="fd-flabel">What was seen</div><p className="fd-text">{f.observation || '—'}</p></div>
+              <div><div className="fd-flabel">Why it matters</div><p className="fd-text">{f.comment || '—'}</p></div>
+              <div><div className="fd-flabel">What should be done</div><p className="fd-text">{f.recommendation || '—'}</p></div>
             </div>
-            {f.status === 'not_applicable' && <p className="text-sm text-gray-700 dark:text-gray-300"><strong>Why not applicable:</strong> {f.justification}</p>}
+            {f.status === 'not_applicable' && <p className="fd-text"><strong>Why not applicable:</strong> {f.justification}</p>}
             {!readOnly && (
-              <div className="flex gap-2">
-                <button className="btn btn-sm" onClick={() => setEditing(true)}>Edit finding</button>
-                <button className="btn btn-sm text-red-700 dark:text-red-400" onClick={del}>Delete finding</button>
+              <div className="fd-row">
+                <button className="fd-btn fd-btn-sm" onClick={() => setEditing(true)}>Edit finding</button>
+                <button className="fd-btn fd-btn-sm fd-btn-danger" onClick={del}>Delete finding</button>
               </div>
             )}
           </section>
 
           {/* Part 2 — the fixes */}
-          <section aria-label="Fixes" className="flex flex-col gap-3">
-            <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100"><span className="text-blue-600 dark:text-blue-400">Part 2 ·</span> The fixes <span className="font-normal text-gray-500 dark:text-gray-400">(remediation actions)</span></h3>
-            {total === 0 && <p className="text-sm text-gray-500 dark:text-gray-400">No fixes yet. {readOnly ? '' : 'Add one below.'}</p>}
-            {total > 0 && <ul className="flex flex-col gap-2">{(f.actions || []).map(a =>
+          <section aria-label="Fixes" className="fd-part">
+            <h3 className="fd-part-title"><span>Part 2 ·</span> The fixes <em>(remediation actions)</em></h3>
+            {total === 0 && <p className={HINT}>No fixes yet. {readOnly ? '' : 'Add one below.'}</p>}
+            {total > 0 && <ul className="fd-actions">{(f.actions || []).map(a =>
               <ActionRow key={a.id} a={a} readOnly={readOnly} onChange={changeAction} onDelete={delAction} />)}</ul>}
             {!readOnly && (
-              <div className="rounded-lg border border-dashed border-gray-300 dark:border-gray-600 p-3 flex flex-col gap-2" data-testid="add-action">
-                <div className="text-xs font-semibold text-gray-700 dark:text-gray-300">+ Add a fix</div>
-                <div className="flex flex-wrap items-end gap-2">
-                  <div className="field flex-1 min-w-[200px]"><label className="field-label">What needs to be done?</label>
+              <div className="fd-addfix" data-testid="add-action">
+                <div className="fd-addfix-title">+ Add a fix</div>
+                <div className="fd-addfix-row">
+                  <div className="fd-field fd-grow"><label className="fd-flabel">What needs to be done?</label>
                     <input placeholder="e.g. Disable the shared account" value={act.title}
                       onChange={e => setAct(a => ({ ...a, title: e.target.value }))} /></div>
-                  <div className="field"><label className="field-label">Who will do it?</label>
-                    <div className="flex items-center gap-2">
-                      <input className="w-44" placeholder="Person or team" disabled={act.mine} value={act.owner_name}
+                  <div className="fd-field"><label className="fd-flabel">Who will do it?</label>
+                    <div className="fd-who">
+                      <input className="fd-w-44" placeholder="Person or team" disabled={act.mine} value={act.owner_name}
                         onChange={e => setAct(a => ({ ...a, owner_name: e.target.value }))} />
-                      <label className="flex items-center gap-1 text-xs text-gray-500 dark:text-gray-400 whitespace-nowrap">
+                      <label className="fd-check">
                         <input type="checkbox" checked={act.mine} onChange={e => setAct(a => ({ ...a, mine: e.target.checked }))} /> me
                       </label>
                     </div></div>
-                  <div className="field"><label className="field-label">Due date</label>
-                    <input type="date" className="w-40" value={act.due_date} onChange={e => setAct(a => ({ ...a, due_date: e.target.value }))} /></div>
-                  <button className="btn btn-primary" onClick={addAction}>Add fix</button>
+                  <div className="fd-field"><label className="fd-flabel">Due date</label>
+                    <input type="date" className="fd-w-40" value={act.due_date} onChange={e => setAct(a => ({ ...a, due_date: e.target.value }))} /></div>
+                  <button className="fd-btn fd-btn-primary" onClick={addAction}>Add fix</button>
                 </div>
               </div>
             )}
@@ -280,29 +272,29 @@ function FindingCard({ f, readOnly, userId, reload, requirements, base, defaultO
 
           {/* Part 3 — close it */}
           {!readOnly && (
-            <section aria-label="Finish" className="flex flex-col gap-2">
-              <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100"><span className="text-blue-600 dark:text-blue-400">Part 3 ·</span> Finish</h3>
-              <div className="flex flex-wrap items-center gap-2">
+            <section aria-label="Finish" className="fd-part">
+              <h3 className="fd-part-title"><span>Part 3 ·</span> Finish</h3>
+              <div className="fd-row">
                 {f.status !== 'closed' && f.status !== 'not_applicable' && (
-                  <button className="btn btn-primary" disabled={busy || !step.canClose} onClick={() => patch({ status: 'closed' })}
+                  <button className="fd-btn fd-btn-primary" disabled={busy || !step.canClose} onClick={() => patch({ status: 'closed' })}
                     title={step.canClose ? '' : 'Close every fix first'}>Close this finding</button>
                 )}
                 {(f.status === 'closed' || f.status === 'not_applicable') && (
-                  <button className="btn" disabled={busy} onClick={() => patch({ status: total ? 'in_remediation' : 'open' })}>Re-open this finding</button>
+                  <button className="fd-btn" disabled={busy} onClick={() => patch({ status: total ? 'in_remediation' : 'open' })}>Re-open this finding</button>
                 )}
                 {f.status !== 'not_applicable' && !showNA && (
-                  <button className="btn" onClick={() => setShowNA(true)}>This does not apply…</button>
+                  <button className="fd-btn" onClick={() => setShowNA(true)}>This does not apply…</button>
                 )}
               </div>
               {f.status !== 'closed' && f.status !== 'not_applicable' && !step.canClose && total > 0 &&
                 <p className={HINT}>“Close this finding” unlocks once every fix above is marked Closed.</p>}
               {showNA && (
-                <div className="flex flex-wrap items-end gap-2">
-                  <div className="field flex-1 min-w-[240px]"><label className="field-label">Why does this finding not apply? (required)</label>
+                <div className="fd-addfix-row">
+                  <div className="fd-field fd-grow"><label className="fd-flabel">Why does this finding not apply? (required)</label>
                     <input value={just} onChange={e => setJust(e.target.value)} placeholder="e.g. There is no wireless network in this plant" /></div>
-                  <button className="btn btn-primary" disabled={busy || !just.trim()}
+                  <button className="fd-btn fd-btn-primary" disabled={busy || !just.trim()}
                     onClick={async () => { if (await patch({ status: 'not_applicable', justification: just })) setShowNA(false); }}>Mark not applicable</button>
-                  <button className="btn" onClick={() => setShowNA(false)}>Cancel</button>
+                  <button className="fd-btn" onClick={() => setShowNA(false)}>Cancel</button>
                 </div>
               )}
             </section>
@@ -317,13 +309,15 @@ function FindingCard({ f, readOnly, userId, reload, requirements, base, defaultO
 export default function Findings() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
+  const questionContext = location.state?.source === 'checklist-question' ? location.state : null;
   const { user, canEdit } = useAuth();
   const [audit, setAudit] = useState(null);
   const [items, setItems] = useState([]);
   const [requirements, setRequirements] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [showForm, setShowForm] = useState(false);
+  const [showForm, setShowForm] = useState(Boolean(questionContext));
   const [saving, setSaving] = useState(false);
   const [formErr, setFormErr] = useState('');
   const [view, setView] = useState('all');           // all | open | in_remediation | closed | overdue
@@ -384,111 +378,110 @@ export default function Findings() {
   const hideHelp = () => { setShowHelp(false); try { localStorage.setItem('findingsHelpHidden', '1'); } catch { /* ignore */ } };
 
   const tiles = [
-    ['all',            'All findings',   stats.all,            'text-slate-800 dark:text-slate-100'],
-    ['open',           'Open',           stats.open,           'text-blue-700 dark:text-blue-300'],
-    ['in_remediation', 'Being fixed',    stats.in_remediation, 'text-amber-700 dark:text-amber-300'],
-    ['closed',         'Closed',         stats.closed,         'text-emerald-700 dark:text-emerald-300'],
-    ['overdue',        'Has overdue fix', stats.overdue,       'text-red-700 dark:text-red-400'],
+    ['all', 'All findings', stats.all, 'slate'],
+    ['open', 'Open', stats.open, 'blue'],
+    ['in_remediation', 'Being fixed', stats.in_remediation, 'amber'],
+    ['closed', 'Closed', stats.closed, 'green'],
+    ['overdue', 'Has overdue fix', stats.overdue, 'red'],
   ];
 
   return (
-    <div className="page">
+    <div className="page fd-page">
       <Navbar title="Findings & Remediation" />
-      <div className="content animate-fade-up">
-        <div className="page-header">
-          <div>
-            <p className="page-label">{audit?.client || 'Audit'}</p>
-            <h1 className="page-title">{audit?.title || 'Findings'}</h1>
+      <div className="content animate-fade-up fd-root">
+        <div className="fd-header">
+          <div className="fd-header-text">
+            <p className="fd-label">{audit?.client || 'Audit'}</p>
+            <h1 className="fd-title">{audit?.title || 'Findings'}</h1>
           </div>
-          <div className="flex gap-2 flex-wrap">
-            <button className="btn" onClick={() => navigate(`/audits/${id}/summary`)}>Summary</button>
-            {!readOnly && <button className="btn" onClick={() => { setGenOpen(o => !o); setGenMsg(''); }}>Create from “No” answers</button>}
-            {!readOnly && <button className="btn btn-primary" onClick={() => setShowForm(true)}>+ New finding</button>}
+          <div className="fd-header-actions">
+            <button className="fd-btn" onClick={() => navigate(`/audits/${id}/summary`)}>Summary</button>
+            {!readOnly && <button className="fd-btn" onClick={() => { setGenOpen(o => !o); setGenMsg(''); }}>Create from “No” answers</button>}
+            {!readOnly && <button className="fd-btn fd-btn-primary" onClick={() => setShowForm(true)}>+ New finding</button>}
           </div>
         </div>
 
         {audit?.is_archived && (
-          <div className="rounded-lg bg-amber-500/10 border border-amber-500/30 px-4 py-3 text-sm text-amber-700 dark:text-amber-400 mb-4" data-testid="archived-banner">
+          <div className="fd-banner fd-banner-warn" data-testid="archived-banner">
             This audit is archived — a read-only historical record. Findings and fixes can no longer be changed.
           </div>
         )}
-        {error && <div className={`${ERR_BOX} mb-4`}>{error}</div>}
+        {error && <div className={`${ERR_BOX} fd-mb`}>{error}</div>}
 
         {/* How it works */}
         {showHelp ? (
-          <div className="rounded-2xl border border-blue-500/25 bg-blue-500/5 p-4 mb-5" data-testid="findings-help">
-            <div className="flex items-start justify-between gap-3">
+          <div className="fd-help" data-testid="findings-help">
+            <div className="fd-help-head">
               <div>
-                <h2 className="text-sm font-semibold text-gray-900 dark:text-gray-100">How this page works</h2>
-                <p className="text-sm text-gray-700 dark:text-gray-300 mt-1">A <strong>finding</strong> is a problem the audit found. A <strong>fix</strong> (also called a remediation action) is a task to correct it.</p>
+                <h2 className="fd-h2">How this page works</h2>
+                <p className="fd-help-lead">A <strong>finding</strong> is a problem the audit found. A <strong>fix</strong> (also called a remediation action) is a task to correct it.</p>
               </div>
-              <button className="btn btn-sm" onClick={hideHelp}>Hide</button>
+              <button className="fd-btn fd-btn-sm" onClick={hideHelp}>Hide</button>
             </div>
-            <ol className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-3 text-sm">
+            <ol className="fd-steps">
               {[['1', 'Record the problem', 'Add a finding with a severity — or create drafts automatically from every “No” answer.'],
                 ['2', 'Plan the fixes', 'Open a finding and add fixes: what to do, who will do it, and the due date.'],
                 ['3', 'Close it', 'Mark each fix Closed when done. Then close the finding. Late fixes show as OVERDUE.']].map(([n, t, d]) => (
-                <li key={n} className="flex gap-2.5">
-                  <span className="shrink-0 w-6 h-6 rounded-full bg-blue-600 text-white text-xs font-bold flex items-center justify-center" aria-hidden="true">{n}</span>
-                  <span><strong className="text-gray-900 dark:text-gray-100">{t}.</strong> <span className="text-gray-600 dark:text-gray-300">{d}</span></span>
+                <li key={n}>
+                  <span className="fd-step-num" aria-hidden="true">{n}</span>
+                  <span><strong>{t}.</strong> <span className="fd-step-desc">{d}</span></span>
                 </li>))}
             </ol>
           </div>
         ) : (
-          <button className="text-xs text-blue-700 dark:text-blue-400 underline mb-4" onClick={() => { setShowHelp(true); try { localStorage.removeItem('findingsHelpHidden'); } catch { /* ignore */ } }}>
+          <button className="fd-link fd-mb" onClick={() => { setShowHelp(true); try { localStorage.removeItem('findingsHelpHidden'); } catch { /* ignore */ } }}>
             How does this page work?
           </button>
         )}
 
         {/* Create from "No" answers */}
         {genOpen && !readOnly && (
-          <div className="card mb-4 flex flex-col gap-2">
-            <p className="text-sm text-gray-700 dark:text-gray-300">This creates one draft finding for every requirement you answered <strong>No</strong> that does not have a finding yet. Choose the severity to give them; you can change each one afterwards.</p>
-            <div className="flex flex-wrap items-center gap-2">
-              <select className="w-44" value={genSev} onChange={e => setGenSev(e.target.value)} aria-label="Severity for new findings">
+          <div className="fd-card fd-gen">
+            <p className="fd-text">This creates one draft finding for every requirement you answered <strong>No</strong> that does not have a finding yet. Choose the severity to give them; you can change each one afterwards.</p>
+            <div className="fd-row">
+              <select className="fd-w-44" value={genSev} onChange={e => setGenSev(e.target.value)} aria-label="Severity for new findings">
                 {SEVERITIES.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}
               </select>
-              <button className="btn btn-primary" onClick={generate}>Create drafts</button>
-              <button className="btn" onClick={() => setGenOpen(false)}>Close</button>
+              <button className="fd-btn fd-btn-primary" onClick={generate}>Create drafts</button>
+              <button className="fd-btn" onClick={() => setGenOpen(false)}>Close</button>
             </div>
-            {genMsg && <p className="text-sm text-gray-700 dark:text-gray-300" role="status">{genMsg}</p>}
+            {genMsg && <p className="fd-text" role="status">{genMsg}</p>}
           </div>
         )}
 
         {/* Status tiles (click to filter) */}
-        <div className="grid grid-cols-2 md:grid-cols-5 gap-3 mb-4" role="group" aria-label="Filter by progress">
-          {tiles.map(([k, label, n, cls]) => (
+        <div className="fd-tiles" role="group" aria-label="Filter by progress">
+          {tiles.map(([k, label, n, tone]) => (
             <button key={k} type="button" aria-pressed={view === k} onClick={() => setView(k)}
-              className={`rounded-xl border px-3 py-2.5 text-left transition-colors ${view === k
-                ? 'border-blue-600 bg-blue-50 dark:bg-blue-500/10 dark:border-blue-400'
-                : 'border-slate-200/80 bg-white/90 hover:bg-slate-50 dark:border-slate-700/70 dark:bg-slate-800/80 dark:hover:bg-slate-700/40'}`}>
-              <div className={`text-2xl font-bold leading-none ${cls}`}>{n}</div>
-              <div className="text-xs text-gray-600 dark:text-gray-300 mt-1">{label}</div>
+              className={`fd-tile ${view === k ? 'is-active' : ''}`}>
+              <div className={`fd-tile-n fd-tone-${tone}`}>{n}</div>
+              <div className="fd-tile-label">{label}</div>
             </button>))}
         </div>
 
-        <div className="flex flex-wrap gap-2 mb-4">
-          <input className="w-64" placeholder="Search findings…" aria-label="Search findings" value={filters.search}
+        <div className="fd-filters">
+          <input className="fd-w-64" placeholder="Search findings…" aria-label="Search findings" value={filters.search}
             onChange={e => setFilters(f => ({ ...f, search: e.target.value }))} />
-          <select className="w-48" aria-label="Filter by severity" value={filters.severity} onChange={e => setFilters(f => ({ ...f, severity: e.target.value }))}>
+          <select className="fd-w-48" aria-label="Filter by severity" value={filters.severity} onChange={e => setFilters(f => ({ ...f, severity: e.target.value }))}>
             <option value="">Any severity</option>{SEVERITIES.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}
           </select>
           {(view !== 'all' || filters.search || filters.severity) && (
-            <button className="text-xs text-blue-700 dark:text-blue-400 underline" onClick={() => { setView('all'); setFilters({ search: '', severity: '' }); }}>Show all</button>)}
-          <span className={`${HINT} self-center ml-auto`}>Showing {shown.length} of {items.length}</span>
+            <button className="fd-link" onClick={() => { setView('all'); setFilters({ search: '', severity: '' }); }}>Show all</button>)}
+          <span className={`${HINT} fd-push`}>Showing {shown.length} of {items.length}</span>
         </div>
 
-        {showForm && <div className="mb-4"><FindingForm requirements={requirements} saving={saving} error={formErr}
+        {showForm && <div className="fd-mb"><FindingForm requirements={requirements} saving={saving} error={formErr}
+          initial={questionContext ? { title: questionContext.questionRef ? `${questionContext.questionRef} — ${questionContext.questionTitle}` : questionContext.questionTitle, observation: questionContext.questionText, requirement: questionContext.requirementId || '' } : undefined}
           onCancel={() => setShowForm(false)} onSave={create} /></div>}
 
-        {loading ? <div className="py-16 text-center text-gray-500 dark:text-gray-400"><span className="spinner" /> Loading…</div>
+        {loading ? <div className="fd-loading"><span className="spinner" /> Loading…</div>
           : items.length === 0 ? (
-            <div className="card text-center py-10">
-              <p className="font-medium text-gray-800 dark:text-gray-100">No findings yet.</p>
-              <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">{readOnly ? 'Nothing has been recorded for this audit.' : 'Click “+ New finding”, or “Create from “No” answers” to start from your audit answers.'}</p>
+            <div className="fd-card fd-empty">
+              <p className="fd-empty-title">No findings yet.</p>
+              <p className={HINT}>{readOnly ? 'Nothing has been recorded for this audit.' : 'Click “+ New finding”, or “Create from “No” answers” to start from your audit answers.'}</p>
             </div>)
-          : shown.length === 0 ? <div className="card text-center text-gray-500 dark:text-gray-400 py-10">No findings match this filter.</div>
-          : <div className="flex flex-col gap-3">{shown.map(f =>
+          : shown.length === 0 ? <div className="fd-card fd-empty"><p className={HINT}>No findings match this filter.</p></div>
+          : <div className="fd-list">{shown.map(f =>
               <FindingCard key={f.id} f={f} readOnly={readOnly} userId={user?.id} reload={load} requirements={requirements} base={base}
                 defaultOpen={shown.length === 1} />)}</div>}
       </div>

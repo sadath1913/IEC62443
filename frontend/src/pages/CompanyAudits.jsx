@@ -17,6 +17,15 @@ const statusCls = complete =>
   complete ? 'bg-emerald-400/10 text-emerald-700 dark:text-emerald-400' : 'bg-amber-400/10 text-amber-700 dark:text-amber-400';
 const statusDot = complete => (complete ? 'bg-emerald-400' : 'bg-amber-400');
 
+const getCompanySites = company =>
+  Array.isArray(company?.sites) ? company.sites : [];
+
+const getSiteSummary = company =>
+  getCompanySites(company)
+    .map(site => [site?.name, site?.location].filter(Boolean).join(' — '))
+    .filter(Boolean)
+    .join(', ');
+
 export default function CompanyAudits() {
   const navigate = useNavigate();
   const { isSuperAdmin, isAdmin, isAuditor, isViewer } = useAuth();
@@ -77,7 +86,12 @@ export default function CompanyAudits() {
   };
 
   const q = query.trim().toLowerCase();
-  const filteredCompanies = companies.filter(c => !q || c.name.toLowerCase().includes(q));
+  const filteredCompanies = companies.filter(c => {
+    if (!q) return true;
+    const siteValues = getCompanySites(c).flatMap(site => [site?.name, site?.location]);
+    return [c.name, c.sector, ...siteValues]
+      .some(value => (value || '').toLowerCase().includes(q));
+  });
 
   return (
     <div className="page">
@@ -137,7 +151,7 @@ export default function CompanyAudits() {
                            onClick={() => openCompany(c)} title="Click to view this company's audits">
                            <td className="font-medium text-gray-900 dark:text-gray-100">{c.name}</td>
                            <td>{c.sector || '—'}</td>
-                           <td>{c.site || '—'}</td>
+                           <td>{getSiteSummary(c) || '—'}</td>
                            <td className="font-mono text-xs text-gray-500 dark:text-gray-400">{c.audit_count ?? 0}</td>
                            {isSuperAdmin && (
                               <td onClick={e => e.stopPropagation()}>
@@ -171,7 +185,7 @@ export default function CompanyAudits() {
                 </button>
                 <h1 className="page-title">{selCompany.name}</h1>
                 <p className="page-label mt-1">
-                  {selCompany.sector || 'No sector on file'}{selCompany.site ? ` · ${selCompany.site}` : ''}
+                  {selCompany.sector || 'No sector on file'}{getSiteSummary(selCompany) ? ` · ${getSiteSummary(selCompany)}` : ''}
                 </p>
               </div>
             </div>

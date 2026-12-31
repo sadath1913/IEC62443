@@ -34,15 +34,18 @@ MAX_CONSOLIDATED = 500
 def build_consolidated(user, params):
     from .views import _visible_checklists
     qs = _visible_checklists(user, params).select_related(
-        'company', 'author', 'subtype_obj__type_group', 'zone')
+        'company', 'site_record', 'author', 'subtype_obj__type_group', 'zone')
     ids = [int(x) for x in str(params.get('ids') or '').split(',') if x.strip().isdigit()]
     if ids:
         qs = qs.filter(pk__in=ids)
     audits = list(qs.order_by('company__name', 'audit_cycle', '-date')[:MAX_CONSOLIDATED])
     today = timezone.localdate()
     audit_ids = [a.pk for a in audits]
-    findings = list(Finding.objects.filter(checklist_id__in=audit_ids)
-                    .select_related('checklist', 'requirement').prefetch_related('actions__owner'))
+    findings = list(
+        Finding.objects.filter(checklist_id__in=audit_ids)
+        .select_related('checklist', 'checklist__site_record', 'requirement')
+        .prefetch_related('actions__owner')
+    )
     f_by = defaultdict(list)
     for f in findings:
         f_by[f.checklist_id].append(f)
@@ -59,7 +62,14 @@ def build_consolidated(user, params):
                       if r.status != 'closed' and r.due_date < today)
         std = a.standard
         row = {
-            'id': a.pk, 'title': a.title, 'company': a.client, 'site': a.effective_site,
+            'id': a.pk, 'title': a.title, 'company': a.client,
+            'site': (
+                getattr(getattr(a, 'site_record', None), 'name', '')
+                or a.effective_site
+                or ''
+            ),
+            'site_id': a.site_record_id,
+            'site_location': getattr(getattr(a, 'site_record', None), 'location', '') or '',
             'system': a.system_name, 'business_unit': a.business_unit, 'cycle': a.audit_cycle,
             'standard': std.label if std else a.checklist_type, 'part': std.part if std else '',
             'status': 'Archived' if a.is_archived else ('Complete' if a.is_complete else 'In progress'),
@@ -90,15 +100,35 @@ def build_consolidated(user, params):
         fac.append(g)
     fac.sort(key=lambda g: (g['company'], g['site']))
     all_pcts = [r['compliance_pct'] for r in rows if r['compliance_pct'] is not None]
-    f_rows = [{'audit': f.checklist.title, 'company': f.checklist.client, 'site': f.checklist.effective_site,
-               'severity': f.get_severity_display(), 'status': f.get_status_display(),
-               'requirement': getattr(f.requirement, 'label', '') or '', 'title': f.title,
-               'recommendation': f.recommendation} for f in findings]
-    r_rows = [{'audit': f.checklist.title, 'company': f.checklist.client, 'site': f.checklist.effective_site,
-               'finding': f.title, 'action': a.title, 'owner': a.owner_display, 'due': str(a.due_date),
-               'status': a.get_status_display(),
-               'overdue': bool(a.status != 'closed' and a.due_date < today)}
-              for f in findings for a in f.actions.all()]
+    f_rows = [{
+        'audit': f.checklist.title,
+        'company': f.checklist.client,
+        'site': (
+            getattr(getattr(f.checklist, 'site_record', None), 'name', '')
+            or f.checklist.effective_site
+            or ''
+        ),
+        'severity': f.get_severity_display(),
+        'status': f.get_status_display(),
+        'requirement': getattr(f.requirement, 'label', '') or '',
+        'title': f.title,
+        'recommendation': f.recommendation,
+    } for f in findings]
+    r_rows = [{
+        'audit': f.checklist.title,
+        'company': f.checklist.client,
+        'site': (
+            getattr(getattr(f.checklist, 'site_record', None), 'name', '')
+            or f.checklist.effective_site
+            or ''
+        ),
+        'finding': f.title,
+        'action': a.title,
+        'owner': a.owner_display,
+        'due': str(a.due_date),
+        'status': a.get_status_display(),
+        'overdue': bool(a.status != 'closed' and a.due_date < today),
+    } for f in findings for a in f.actions.all()]
     return {
         'generated_at': timezone.now().isoformat(timespec='seconds'),
         'generated_by': user.username,

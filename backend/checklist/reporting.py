@@ -251,13 +251,17 @@ def build_report_data(checklist):
             'id': checklist.pk,
             'title': checklist.title or '',
             'client': checklist.client or '',
-            'site': checklist.effective_site, 'system': checklist.system_name,
+            'site': (
+                getattr(getattr(checklist, 'site_record', None), 'name', '')
+                or checklist.effective_site
+                or ''
+            ),
+            'system': checklist.system_name,
             'business_unit': checklist.business_unit, 'audit_cycle': checklist.audit_cycle,
             'domain': checklist.domain,
             'archived': bool(checklist.is_archived),
             'company': getattr(company, 'name', '') or '',
             'sector': getattr(company, 'sector', '') or '',
-            'site': getattr(company, 'site', '') or '',
             'standard': getattr(getattr(checklist, 'subtype_obj', None), 'type_group', None) and
                         checklist.subtype_obj.type_group.label or '',
             'checklist_type': checklist.checklist_type or '',

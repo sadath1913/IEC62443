@@ -27,6 +27,19 @@ export default function Create() {
   const [typeDraft, setTypeDraft] = useState(null);
   const company = getCompanyDraft();
 
+  // Site records belong to the selected Company. Existing companies can select
+  // one of their saved Sites; new companies (or companies adding a Site) can
+  // provide a Site name for the existing backend audit-start workflow.
+  const companySites = Array.isArray(company?.company?.sites)
+    ? company.company.sites
+    : (Array.isArray(company?.sites) ? company.sites : []);
+  const [selectedSiteId, setSelectedSiteId] = useState(
+    company?.company_id && companySites.length ? String(companySites[0].id) : ''
+  );
+  const [newSiteName, setNewSiteName] = useState(
+    !company?.company_id ? (company?.site_name || company?.site || '') : ''
+  );
+
   useEffect(() => {
     if (hasShortcut) return;
     const draft = getTypeDraft();
@@ -104,11 +117,12 @@ export default function Create() {
           company_id:   company.company_id || null,
           company_name: company.company_name,
           sector:       company.sector || '',
-          site:         company.site   || '',
+          site_id:      selectedSiteId || null,
+          site_name:    selectedSiteId ? '' : newSiteName.trim(),
           title:        form.title.trim(),
           date:         form.date,
           remarks:      form.remarks.trim(),
-          audit_site:   (form.site || company.site || '').trim(),   // audit tag (company.site above is the company's own site)
+          audit_site:   form.site.trim(),   // legacy dashboard/report tag; Site record is sent separately above
           system_name:  form.system_name.trim(),
           business_unit: form.business_unit.trim(),
           audit_cycle:  form.audit_cycle.trim(),
@@ -226,6 +240,40 @@ export default function Create() {
                   readOnly={!hasShortcut} disabled={saving} />
               </div>
             </div>
+
+            {!hasShortcut && (
+              <div className="field">
+                <label className="field-label" htmlFor="audit-site-record">Site / Plant</label>
+                {companySites.length > 0 && (
+                  <select
+                    id="audit-site-record"
+                    value={selectedSiteId}
+                    onChange={e => {
+                      setSelectedSiteId(e.target.value);
+                      if (e.target.value) setNewSiteName('');
+                    }}
+                    disabled={saving}
+                  >
+                    <option value="">Add a new Site for this company</option>
+                    {companySites.map(site => (
+                      <option key={site.id} value={String(site.id)}>
+                        {site.name}{site.location ? ` — ${site.location}` : ''}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                {!selectedSiteId && (
+                  <input
+                    id={companySites.length ? 'new-audit-site-name' : 'audit-site-record'}
+                    type="text"
+                    placeholder="Site / Plant name"
+                    value={newSiteName}
+                    onChange={e => setNewSiteName(e.target.value)}
+                    disabled={saving}
+                  />
+                )}
+              </div>
+            )}
 
             <div className="grid grid-cols-2 gap-4">
               <div className="field">
@@ -351,7 +399,7 @@ export default function Create() {
               <HelpTip title={HELP.tags.title} body={HELP.tags.body} more={HELP.tags.more} />
             </p>
             <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4" data-testid="audit-tag-fields">
-              {[['site', 'Site / facility', company?.site || 'e.g. Plant 1'],
+              {[['site', 'Site / facility', 'e.g. Plant 1'],
                 ['system_name', 'System', 'e.g. SCADA, DCS, SIS'],
                 ['business_unit', 'Business unit', 'e.g. Refining'],
                 ['audit_cycle', 'Audit cycle', 'e.g. 2026-H2'],

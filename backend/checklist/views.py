@@ -26,7 +26,7 @@ from django.db.models import Q, Count
 import openpyxl
 
 from .models import (
-    Checklist, Role, Company, Zone, ApprovalStatus, AuthEvent,
+    Checklist, Role, Company, Site, Zone, ApprovalStatus, AuthEvent,
     ChecklistTypeGroup, ChecklistSubtype, ChecklistPhaseTemplate, QuestionTemplate,
     Requirement, RequirementMaturity,
     ChecklistFile, EvidenceQuestionMapping,
@@ -299,8 +299,13 @@ class CompanyListCreateView(generics.ListCreateAPIView):
         qs = Company.objects.all()
         search = (self.request.query_params.get('search') or '').strip()
         if search:
-            qs = qs.filter(Q(name__icontains=search) | Q(sector__icontains=search) |
-                           Q(site__icontains=search) | Q(contact__icontains=search))
+            qs = qs.filter(
+                Q(name__icontains=search) |
+                Q(sector__icontains=search) |
+                Q(sites__name__icontains=search) |
+                Q(sites__location__icontains=search) |
+                Q(contact__icontains=search)
+            ).distinct()
         ordering = self.request.query_params.get('ordering') or 'name'
         if ordering.lstrip('-') in ('name', 'created_at', 'sector'):
             qs = qs.order_by(ordering)
@@ -313,10 +318,14 @@ class CompanyListCreateView(generics.ListCreateAPIView):
 
     def perform_create(self, serializer):
         obj = serializer.save(created_by=self.request.user)
+        site_snapshot = list(
+            obj.sites.values('id', 'name', 'location')
+        )
         log_activity(self.request.user, AuditActivity.Event.COMPANY_CREATED,
                      object_type='company', object_id=obj.pk,
                      new_value=obj.name, description=f'Company "{obj.name}" created',
-                     metadata={'name': obj.name, 'sector': obj.sector, 'site': obj.site})
+                     metadata={'name': obj.name, 'sector': obj.sector,
+                               'sites': site_snapshot})
 
 
 class CompanyDetailView(generics.RetrieveUpdateDestroyAPIView):
@@ -324,9 +333,19 @@ class CompanyDetailView(generics.RetrieveUpdateDestroyAPIView):
     serializer_class = CompanySerializer
 
     def perform_update(self, serializer):
-        before = {f: getattr(serializer.instance, f) for f in ('name', 'sector', 'site', 'contact', 'notes')}
+        before = {
+            f: getattr(serializer.instance, f)
+            for f in ('name', 'sector', 'contact', 'notes')
+        }
+        before['sites'] = list(
+            serializer.instance.sites.values('id', 'name', 'location')
+        )
         obj = serializer.save()
-        after = {f: getattr(obj, f) for f in before}
+        after = {
+            f: getattr(obj, f)
+            for f in ('name', 'sector', 'contact', 'notes')
+        }
+        after['sites'] = list(obj.sites.values('id', 'name', 'location'))
         diff = {k: [before[k], after[k]] for k in before if before[k] != after[k]}
         if diff:
             log_activity(self.request.user, AuditActivity.Event.COMPANY_UPDATED,
@@ -337,7 +356,11 @@ class CompanyDetailView(generics.RetrieveUpdateDestroyAPIView):
                          metadata={'fields': diff})
 
     def perform_destroy(self, instance):
-        snap = {'name': instance.name, 'sector': instance.sector, 'site': instance.site}
+        snap = {
+            'name': instance.name,
+            'sector': instance.sector,
+            'sites': list(instance.sites.values('id', 'name', 'location')),
+        }
         pk = instance.pk
         instance.delete()
         log_activity(self.request.user, AuditActivity.Event.COMPANY_DELETED,
@@ -1102,13 +1125,16 @@ def _audit_field_changes(old, new):
 CHECKLIST_ORDER_FIELDS = {
     'id', 'title', 'client', 'date', 'created_at', 'updated_at',
     'is_complete', 'company__name', 'author__username',
-    'site', 'system_name', 'business_unit', 'audit_cycle', 'is_archived',
+    'site', 'site_record__name', 'system_name', 'business_unit', 'audit_cycle', 'is_archived',
 }
+
 
 
 def _visible_checklists(user, params=None):
     """Audits this user is allowed to see, plus optional search/filter/sort."""
-    qs = Checklist.objects.select_related('company', 'author', 'subtype_obj').all()
+    qs = Checklist.objects.select_related(
+        'company', 'author', 'subtype_obj', 'site_record'
+    ).all()
 
     role = get_role(user)
     if role == Role.AUDITOR:
@@ -1127,21 +1153,36 @@ def _visible_checklists(user, params=None):
             Q(company__name__icontains=search) | Q(remarks__icontains=search) |
             Q(author__username__icontains=search) |
             Q(subtype_obj__label__icontains=search) |
-            Q(site__icontains=search) | Q(system_name__icontains=search) |
+            Q(site_record__name__icontains=search) |
+            Q(site_record__location__icontains=search) |
+            Q(system_name__icontains=search) |
             Q(business_unit__icontains=search) | Q(audit_cycle__icontains=search) |
             Q(domain__icontains=search)
         )
 
     # Tag filters (exact, case-insensitive) + standard / part
-    for param, field in (('site', 'site'), ('system', 'system_name'),
+    site_id = (params.get('site_id') or '').strip()
+    if site_id:
+        if site_id.isdigit():
+            qs = qs.filter(site_record_id=site_id)
+        else:
+            qs = qs.none()
+
+    site_name = (params.get('site') or '').strip()
+    if site_name:
+        qs = qs.filter(site_record__name__iexact=site_name)
+
+    for param, field in (('system', 'system_name'),
                          ('business_unit', 'business_unit'),
                          ('audit_cycle', 'audit_cycle'), ('domain', 'domain')):
         val = (params.get(param) or '').strip()
         if val:
             qs = qs.filter(**{f'{field}__iexact': val})
+
     std = (params.get('standard') or '').strip()
     if std.isdigit():
         qs = qs.filter(subtype_obj__type_group_id=std)
+
     part = (params.get('part') or '').strip()
     if part:
         ids = [tg.pk for tg in ChecklistTypeGroup.objects.all() if tg.part == part]
@@ -1175,6 +1216,7 @@ def _visible_checklists(user, params=None):
     date_from = (params.get('date_from') or '').strip()
     if date_from:
         qs = qs.filter(date__gte=date_from)
+
     date_to = (params.get('date_to') or '').strip()
     if date_to:
         qs = qs.filter(date__lte=date_to)
@@ -1184,8 +1226,8 @@ def _visible_checklists(user, params=None):
         qs = qs.order_by(ordering)
     else:
         qs = qs.order_by('-created_at')
-    return qs
 
+    return qs
 
 @api_view(['POST'])
 @permission_classes([IsAdminOrAuditor])
@@ -1205,7 +1247,7 @@ def start_audit_view(request):
 
     # ── Company: select an existing one or save a newly typed name ──────────
     company = None
-    company_id   = data.get('company_id')
+    company_id = data.get('company_id')
     company_name = (data.get('company_name') or '').strip()
     if company_id:
         company = Company.objects.filter(pk=company_id).first()
@@ -1215,12 +1257,48 @@ def start_audit_view(request):
             company = Company.objects.create(
                 name=company_name,
                 sector=(data.get('sector') or '').strip(),
-                site=(data.get('site') or '').strip(),
                 created_by=request.user,
             )
     if company is None:
-        return Response({'detail': 'Select an existing company or enter a new company name.'},
-                        status=400)
+        return Response(
+            {'detail': 'Select an existing company or enter a new company name.'},
+            status=400,
+        )
+
+    # Site is stored as a Site-table row owned by this Company.
+    # Accept site_id for existing Sites and site_name/site (legacy) for new Sites.
+    selected_site = None
+    selected_site_id = data.get('site_id')
+    if selected_site_id:
+        selected_site = Site.objects.filter(
+            pk=selected_site_id, company_id=company.pk
+        ).first()
+        if selected_site is None:
+            return Response(
+                {'site_id': 'The selected site does not belong to the selected company.'},
+                status=400,
+            )
+    else:
+        selected_site_name = (
+            data.get('site_name') or data.get('site') or ''
+        ).strip()
+        selected_site_location = (
+            data.get('site_location') or data.get('location') or ''
+        ).strip()
+        if selected_site_name:
+            selected_site, _ = Site.objects.get_or_create(
+                company=company,
+                name=selected_site_name,
+                defaults={
+                    'location': selected_site_location,
+                    'description': (data.get('site_description') or '').strip(),
+                },
+            )
+            # If an existing same-name Site was found and location is supplied,
+            # update its location only when it is currently blank.
+            if selected_site and selected_site_location and not selected_site.location:
+                selected_site.location = selected_site_location
+                selected_site.save(update_fields=['location', 'updated_at'])
 
     subtype_ids = data.get('subtypes') or []
     if isinstance(subtype_ids, (str, int)):
@@ -1297,10 +1375,8 @@ def start_audit_view(request):
     remarks = (data.get('remarks') or '').strip()
     tags = {k: (str(data.get(k) or '').strip()[:200])
             for k in ('system_name', 'business_unit', 'audit_cycle', 'domain')}
-    # `site` on the request is the *company's* site; the audit's own tag is `audit_site`.
-    tags['site'] = str(data.get('audit_site') or '').strip()[:200]
-    if not tags['site']:
-        tags['site'] = company.site or ''
+    # Keep the legacy Checklist.site label synchronized for existing consumers,
+    # but use Site table relation as the source of truth.
 
     # (subtype, zone|None) work plan: one checklist per zone for SL
     # subtypes, one checklist for the rest.
@@ -1318,6 +1394,7 @@ def start_audit_view(request):
                        else f'{base} — {zone.name}'),
                 client=company.name,
                 company=company,
+                site_record=selected_site,
                 audit_group=group,
                 author=request.user,
                 date=date,

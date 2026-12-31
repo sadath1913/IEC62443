@@ -133,6 +133,12 @@ export default function ChecklistDetail() {
   );
 
   const files = checklist?.files || [];
+  // Prefer the structured Site table fields; retain the legacy tag as a
+  // fallback for older audit records that have not been linked to a Site.
+  const siteLabel = [
+    checklist?.site_name,
+    checklist?.site_location,
+  ].filter(Boolean).join(' — ') || checklist?.effective_site || '';
   // Edit access mirrors the Questions page: admins, the author, or an explicit grant.
   // eslint-disable-next-line eqeqeq
   // Archived audits are read-only for everyone (backend enforces it too).
@@ -219,9 +225,9 @@ export default function ChecklistDetail() {
               <span className="text-sm font-medium text-gray-900 dark:text-gray-100">{fmtDate(checklist?.updated_at)}</span>
             </div>
           </div>
-          {(checklist?.effective_site || checklist?.system_name || checklist?.business_unit || checklist?.audit_cycle || checklist?.domain) && (
+          {(siteLabel || checklist?.system_name || checklist?.business_unit || checklist?.audit_cycle || checklist?.domain) && (
             <div className="flex flex-wrap gap-2 border-t border-gray-200 pt-3.5 mb-3 dark:border-gray-700" data-testid="audit-tags">
-              {[['Site', checklist.effective_site], ['System', checklist.system_name], ['Business unit', checklist.business_unit],
+              {[['Site', siteLabel], ['System', checklist.system_name], ['Business unit', checklist.business_unit],
                 ['Audit cycle', checklist.audit_cycle], ['Domain', checklist.domain], ['IEC 62443 part', checklist.standard_part]]
                 .filter(([, v]) => v).map(([k, v]) => (
                 <span key={k} className="px-2.5 py-1 rounded-full text-xs bg-blue-500/10 text-blue-500 dark:text-blue-300">{k}: <strong>{v}</strong></span>))}

@@ -468,18 +468,28 @@ def search_view(request):
         qs = visible
         if q:
             qs = qs.filter(Q(title__icontains=q) | Q(client__icontains=q) | Q(company__name__icontains=q)
-                           | Q(remarks__icontains=q) | Q(system_name__icontains=q) | Q(site__icontains=q)
+                           | Q(remarks__icontains=q) | Q(system_name__icontains=q)
+                           | Q(site_record__name__icontains=q)
+                           | Q(site_record__location__icontains=q)
+                           | Q(site__icontains=q)
                            | Q(business_unit__icontains=q) | Q(audit_cycle__icontains=q)
                            | Q(subtype_obj__label__icontains=q))
         qs = _order(qs, 'title', 'updated_at')
         out['counts']['assessments'] = qs.count()
         out['results']['assessments'] = [{
-            'id': c.pk, 'title': c.title, 'client': c.client, 'site': c.effective_site,
+            'id': c.pk, 'title': c.title, 'client': c.client,
+            'site': (
+                getattr(getattr(c, 'site_record', None), 'name', '')
+                or c.effective_site
+                or ''
+            ),
+            'site_id': c.site_record_id,
+            'site_location': getattr(getattr(c, 'site_record', None), 'location', '') or '',
             'system': c.system_name, 'business_unit': c.business_unit, 'audit_cycle': c.audit_cycle,
             'standard': getattr(getattr(c.subtype_obj, 'type_group', None), 'label', ''),
             'is_complete': c.is_complete, 'is_archived': c.is_archived,
             'updated_at': c.updated_at.isoformat()} for c in qs.select_related(
-                'company', 'subtype_obj__type_group')[:limit]]
+                'company', 'site_record', 'subtype_obj__type_group')[:limit]]
 
     if 'requirements' in want:
         rq = Requirement.objects.select_related('phase__subtype__type_group')
@@ -596,7 +606,7 @@ def build_breakdowns(rows):
 def filter_options(user):
     """Distinct dimension values across everything the user can see."""
     qs = _visible_ids(user).select_related(
-        'company', 'author', 'subtype_obj__type_group'
+        'company', 'site_record', 'author', 'subtype_obj__type_group'
     )
 
     opts = {
@@ -612,8 +622,13 @@ def filter_options(user):
     for c in qs[:1000]:
         if c.company_id:
             opts['company'][c.company_id] = c.company.name
-        if c.effective_site:
-            opts['site'].add(c.effective_site)
+        site_name = (
+            getattr(getattr(c, 'site_record', None), 'name', '')
+            or c.effective_site
+            or ''
+        )
+        if site_name:
+            opts['site'].add(site_name)
         if c.system_name:
             opts['system'].add(c.system_name)
         if c.business_unit:

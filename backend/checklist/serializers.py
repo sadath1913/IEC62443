@@ -1,7 +1,7 @@
 from rest_framework import serializers
 from django.contrib.auth.models import User
 from .models import (
-    Checklist, UserProfile, Role, ApprovalStatus, AuthEvent, Company, Zone,
+    Checklist, UserProfile, Role, ApprovalStatus, AuthEvent, Company, Site, Zone,
     ChecklistTypeGroup, ChecklistSubtype, ChecklistPhaseTemplate, QuestionTemplate,
     ChecklistFile, EvidenceQuestionMapping,
     ChecklistPermission, ChecklistRevision, Requirement, RequirementMaturity,
@@ -223,13 +223,41 @@ class AuthEventSerializer(serializers.ModelSerializer):
                   'user_agent', 'detail', 'created_at']
 
 
+#Site Serializer
+class SiteSerializer(serializers.ModelSerializer):
+    company_name = serializers.CharField(
+        source='company.name',
+        read_only=True
+    )
+
+    class Meta:
+        model = Site
+        fields = [
+            'id',
+            'company',
+            'company_name',
+            'name',
+            'location',
+            'description',
+            'created_at',
+            'updated_at',
+        ]
+        read_only_fields = [
+            'id',
+            'company_name',
+            'created_at',
+            'updated_at',
+        ]
+
+
 class CompanySerializer(serializers.ModelSerializer):
     created_by_name = serializers.CharField(source='created_by.username', read_only=True, default='')
     audit_count     = serializers.SerializerMethodField()
-
+    sites = SiteSerializer(many=True, read_only=True)
+    
     class Meta:
         model  = Company
-        fields = ['id', 'name', 'sector', 'site', 'contact', 'notes',
+        fields = ['id', 'name', 'sector', 'contact', 'notes','sites',
                   'created_by_name', 'created_at', 'audit_count']
         read_only_fields = ['id', 'created_by_name', 'created_at', 'audit_count']
 
@@ -247,7 +275,6 @@ class CompanySerializer(serializers.ModelSerializer):
         if qs.exists():
             raise serializers.ValidationError('A company with that name already exists.')
         return name
-
 
 # ── Zones (Phase 2 SL) ─────────────────────────────────────────────────────────
 
@@ -649,6 +676,23 @@ class ChecklistSerializer(serializers.ModelSerializer):
         std = obj.standard
         return std.part if std else ''
 
+    site_id = serializers.PrimaryKeyRelatedField(
+        source='site_record',
+        queryset=Site.objects.select_related('company').all(),
+        required=False,
+        allow_null=True,
+    )
+    site_name = serializers.CharField(
+        source='site_record.name',
+        read_only=True,
+        default='',
+    )
+    site_location = serializers.CharField(
+        source='site_record.location',
+        read_only=True,
+        default='',
+    )
+
     class Meta:
         model  = Checklist
         fields = [
@@ -658,7 +702,8 @@ class ChecklistSerializer(serializers.ModelSerializer):
             'subtype_label', 'type_label',
             'responses', 'is_complete', 'ml_target_default',
             # Tags (dashboards / filtering) + archive state
-            'site', 'system_name', 'business_unit', 'audit_cycle', 'domain',
+            'site_id', 'site_name', 'site_location',
+            'system_name', 'business_unit', 'audit_cycle', 'domain',
             'effective_site', 'is_archived', 'archived_at', 'standard_part',
             # Phase 2 (SL): zone/conduit this checklist assesses.
             'zone', 'zone_name', 'zone_kind',
@@ -668,7 +713,8 @@ class ChecklistSerializer(serializers.ModelSerializer):
         read_only_fields = ['author', 'author_name', 'author_role', 'created_at', 'updated_at',
                             'subtype_label', 'type_label', 'my_access', 'company_name',
                             'zone_name', 'zone_kind', 'features', 'standard_code',
-                            'is_archived', 'archived_at', 'effective_site', 'standard_part']
+                            'is_archived', 'archived_at', 'effective_site', 'standard_part',
+                            'site_name', 'site_location']
 
     def get_features(self, obj):
         return obj.features
@@ -724,6 +770,16 @@ class ChecklistSerializer(serializers.ModelSerializer):
                     'A justification note is required whenever an answer is set to '
                     f'Not Applicable (missing for {len(bad)} question(s): '
                     f'{", ".join(bad[:8])}{"…" if len(bad) > 8 else ""}).']})
+        # Structured Site must belong to the checklist's Company.
+        site = attrs.get('site_record', getattr(self.instance, 'site_record', None))
+        company = attrs.get('company', getattr(self.instance, 'company', None))
+        company_id = getattr(company, 'pk', company)
+        if site is not None and company_id:
+            if int(site.company_id) != int(company_id):
+                raise serializers.ValidationError({
+                    'site_id': 'Site does not belong to this audit\'s company.'
+                })
+
         # Phase 2 (SL): a zone must belong to the checklist's company when
         # both are set.
         zone = attrs.get('zone', getattr(self.instance, 'zone', None))

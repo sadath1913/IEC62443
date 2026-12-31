@@ -1,5 +1,6 @@
 import uuid
 
+from django.core.serializers import python
 from django.db import models
 from django.contrib.auth.models import User
 from django.utils import timezone
@@ -166,7 +167,6 @@ class Company(models.Model):
     """Client company an audit is conducted for. Reusable across audits."""
     name       = models.CharField(max_length=200, unique=True)
     sector     = models.CharField(max_length=120, blank=True)
-    site       = models.CharField(max_length=200, blank=True)
     contact    = models.CharField(max_length=200, blank=True)
     notes      = models.TextField(blank=True)
     created_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL,
@@ -185,9 +185,8 @@ def default_sl_vector():
     """Empty SL vector — {} means no targets set (keys added as FR1..FR7)."""
     return {}
 
-
 class Zone(models.Model):
-    """A zone or conduit (IEC 62443-3-2) within a company/site.
+    """A zone or conduit (IEC 62443-3-2) within a company/site/system.
 
     SL-T (target, from the 3-2 risk assessment) and optional SL-C
     (capability declared by vendor/system) are each a vector of 7 values
@@ -197,35 +196,81 @@ class Zone(models.Model):
     """
 
     class Kind(models.TextChoices):
-        ZONE    = 'zone',    'Zone'
+        ZONE = 'zone', 'Zone'
         CONDUIT = 'conduit', 'Conduit'
 
-    company = models.ForeignKey(Company, on_delete=models.CASCADE,
-                                related_name='zones')
+    company = models.ForeignKey(
+        Company,
+        on_delete=models.CASCADE,
+        related_name='zones'
+    )
+
+    site = models.ForeignKey(
+        'Site',
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='zones'
+    )
+
+    system = models.ForeignKey(
+        'System',
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='zones'
+    )
+
     name = models.CharField(max_length=200)
-    kind = models.CharField(max_length=8, choices=Kind.choices,
-                            default=Kind.ZONE)
+
+    kind = models.CharField(
+        max_length=8,
+        choices=Kind.choices,
+        default=Kind.ZONE
+    )
+
     description = models.TextField(blank=True)
-    sl_t = models.JSONField(default=default_sl_vector, blank=True)
-    sl_c = models.JSONField(default=default_sl_vector, blank=True)
+
+    sl_t = models.JSONField(
+        default=default_sl_vector,
+        blank=True
+    )
+
+    sl_c = models.JSONField(
+        default=default_sl_vector,
+        blank=True
+    )
+
     # Link to the 3-2 risk assessment outcome behind the SL-T vector.
     sl_t_rationale = models.TextField(blank=True)
-    # Basis of the SL-T decision (client input) — mirrors RequirementMaturity.
-    sl_t_decision_source = models.CharField(max_length=24, blank=True, default='')
-    sl_t_client_contact  = models.CharField(max_length=200, blank=True, default='')
-    created_by = models.ForeignKey(User, null=True, blank=True,
-                                   on_delete=models.SET_NULL,
-                                   related_name='created_zones')
+
+    # Basis of the SL-T decision (client input).
+    sl_t_decision_source = models.CharField(
+        max_length=24,
+        blank=True,
+        default=''
+    )
+
+    sl_t_client_contact = models.CharField(
+        max_length=200,
+        blank=True,
+        default=''
+    )
+
+    created_by = models.ForeignKey(
+        User,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='created_zones'
+    )
+
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
         ordering = ['name']
-        constraints = [
-            models.UniqueConstraint(fields=['company', 'name'],
-                                    name='uniq_zone_company_name'),
-        ]
-
+        
     def __str__(self):
         return f"{self.company.name} / {self.name} ({self.kind})"
 
@@ -597,7 +642,13 @@ class Checklist(models.Model):
     responses      = models.JSONField(default=dict)
     is_complete    = models.BooleanField(default=False)
     # Tags used for dashboards / filtering (site falls back to Company.site).
-    site           = models.CharField(max_length=200, blank=True, default='')
+    site_record = models.ForeignKey(
+        'Site',
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='checklists'
+    )
     system_name    = models.CharField(max_length=200, blank=True, default='')
     business_unit  = models.CharField(max_length=200, blank=True, default='')
     audit_cycle    = models.CharField(max_length=100, blank=True, default='')
@@ -627,8 +678,8 @@ class Checklist(models.Model):
 
     @property
     def effective_site(self):
-        return (self.site or (self.company.site if self.company_id else '') or '').strip()
-
+        return self.site_record.name.strip() if self.site_record_id and self.site_record.name else ''
+    
     def delete(self, *args, **kwargs):
         if self.is_archived:
             from django.db.models import ProtectedError
@@ -1157,28 +1208,339 @@ class BackupRun(models.Model):
     class Meta:
         ordering = ['-started_at']
 
-
+#Asset
 class Asset(models.Model):
     """OT asset-inventory record (BR-11): populated through the ingestion API
     from an external asset-inventory / CMDB export."""
-    company     = models.ForeignKey(Company, on_delete=models.CASCADE, related_name='assets')
-    zone        = models.ForeignKey(Zone, null=True, blank=True, on_delete=models.SET_NULL, related_name='assets')
-    external_id = models.CharField(max_length=200, blank=True, default='')    # id in the source system
-    name        = models.CharField(max_length=200)
-    asset_type  = models.CharField(max_length=100, blank=True, default='')
-    vendor      = models.CharField(max_length=120, blank=True, default='')
-    model       = models.CharField(max_length=120, blank=True, default='')
-    firmware    = models.CharField(max_length=120, blank=True, default='')
-    ip_address  = models.CharField(max_length=64, blank=True, default='')
-    location    = models.CharField(max_length=200, blank=True, default='')
-    criticality = models.CharField(max_length=20, blank=True, default='')
-    source      = models.CharField(max_length=100, blank=True, default='manual')
-    attributes  = models.JSONField(default=dict, blank=True)
-    created_at  = models.DateTimeField(auto_now_add=True)
-    updated_at  = models.DateTimeField(auto_now=True)
+
+    class AssetFlag(models.TextChoices):
+        WIRELESS = 'wireless', 'Wireless'
+        BUSINESS_OT = 'business_ot', 'Business OT'
+        INDUSTRIAL_OT = 'industrial_ot', 'Industrial OT'
+        NETWORK_OT = 'network_ot', 'Network OT'
+        OTHER = 'other', 'Other'
+
+    class VAStatus(models.TextChoices):
+        NOT_ASSESSED = 'not_assessed', 'Not Assessed'
+        IN_PROGRESS = 'in_progress', 'In Progress'
+        COMPLETED = 'completed', 'Completed'
+
+    company = models.ForeignKey(
+        Company,
+        on_delete=models.CASCADE,
+        related_name='assets'
+    )
+
+    site = models.ForeignKey(
+        'Site',
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='assets'
+    )
+
+    system = models.ForeignKey(
+        'System',
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='assets'
+    )
+
+    zone = models.ForeignKey(
+        Zone,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='assets'
+    )
+
+    # Optional OT architecture level (0–5).
+    level = models.PositiveSmallIntegerField(
+        null=True,
+        blank=True,
+        choices=[(n, f'Level {n}') for n in range(0, 6)],
+        help_text='OT architecture level (0–5); leave blank if unknown.'
+    )
+
+    # Asset classification flag
+    flag = models.CharField(
+        max_length=30,
+        choices=AssetFlag.choices,
+        default=AssetFlag.OTHER
+    )
+
+    external_id = models.CharField(
+        max_length=200,
+        blank=True,
+        default=''
+    )  # ID in the source system
+
+    name = models.CharField(max_length=200)
+
+    asset_type = models.CharField(
+        max_length=100,
+        blank=True,
+        default=''
+    )
+
+    vendor = models.CharField(
+        max_length=120,
+        blank=True,
+        default=''
+    )
+
+    model = models.CharField(
+        max_length=120,
+        blank=True,
+        default=''
+    )
+
+    firmware = models.CharField(
+        max_length=120,
+        blank=True,
+        default=''
+    )
+
+    ip_address = models.CharField(
+        max_length=64,
+        blank=True,
+        default=''
+    )
+
+    mac_address = models.CharField(
+        max_length=17,
+        blank=True,
+        default=''
+    )
+
+    location = models.CharField(
+        max_length=200,
+        blank=True,
+        default=''
+    )
+
+    criticality = models.CharField(
+        max_length=20,
+        blank=True,
+        default=''
+    )
+
+    source = models.CharField(
+        max_length=100,
+        blank=True,
+        default='manual'
+    )
+
+    attributes = models.JSONField(
+        default=dict,
+        blank=True
+    )
+
+    # Vulnerability Assessment tracking
+    va_status = models.CharField(
+        max_length=20,
+        choices=VAStatus.choices,
+        default=VAStatus.NOT_ASSESSED
+    )
+
+    # None = Unknown / Not assessed
+    # True = Vulnerabilities found
+    # False = No vulnerabilities found
+    is_vulnerable = models.BooleanField(
+        null=True,
+        blank=True,
+        default=None
+    )
+
+    va_last_assessed_at = models.DateTimeField(
+        null=True,
+        blank=True
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
         ordering = ['name', 'id']
-        constraints = [models.UniqueConstraint(
-            fields=['company', 'source', 'external_id'], condition=~models.Q(external_id=''),
-            name='uniq_asset_company_source_extid')]
+
+    def __str__(self):
+        return self.name
+    
+#site Table
+class Site(models.Model):
+    company = models.ForeignKey(
+        Company,
+        on_delete=models.CASCADE,
+        related_name='sites'
+    )
+    name = models.CharField(max_length=200)
+    location = models.CharField(max_length=200, blank=True, default='')
+    description = models.TextField(blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['name', 'id']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['company', 'name'],
+                name='uniq_site_company_name'
+            ),
+        ]
+
+    def __str__(self):
+        return f'{self.company.name} / {self.name}'
+
+#System Table
+class System(models.Model):
+    company = models.ForeignKey(
+        Company,
+        on_delete=models.CASCADE,
+        related_name='systems'
+    )
+    site = models.ForeignKey(
+        Site,
+        on_delete=models.CASCADE,
+        related_name='systems'
+    )
+    name = models.CharField(max_length=200)
+    system_type = models.CharField(max_length=100, blank=True, default='')
+    description = models.TextField(blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['name', 'id']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['site', 'name'],
+                name='uniq_system_site_name'
+            ),
+        ]
+
+    def __str__(self):
+        return f'{self.site.name} / {self.name}'
+
+#SUC Table
+class SUC(models.Model):
+    company = models.ForeignKey(
+        Company,
+        on_delete=models.CASCADE,
+        related_name='sucs'
+    )
+
+    site = models.ForeignKey(
+        Site,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='sucs'
+    )
+
+    system = models.ForeignKey(
+        System,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='sucs'
+    )
+
+    zone = models.ForeignKey(
+        Zone,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='sucs'
+    )
+
+    asset = models.ForeignKey(
+        Asset,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='sucs'
+    )
+
+    name = models.CharField(max_length=200)
+
+    scope_description = models.TextField(
+        blank=True,
+        default='',
+        help_text='Written assessment boundary / scope description.'
+    )
+
+    created_by = models.ForeignKey(
+        User,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='created_sucs'
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['name', 'id']
+
+    def __str__(self):
+        return f'{self.company.name} / {self.name}'
+
+#conduit Table
+class Conduit(models.Model):
+    suc = models.ForeignKey(
+        SUC,
+        on_delete=models.CASCADE,
+        related_name='conduits'
+    )
+
+    name = models.CharField(max_length=200)
+
+    source_zone = models.ForeignKey(
+        Zone,
+        on_delete=models.CASCADE,
+        related_name='outgoing_conduits'
+    )
+
+    destination_zone = models.ForeignKey(
+        Zone,
+        on_delete=models.CASCADE,
+        related_name='incoming_conduits'
+    )
+
+    protocol = models.CharField(max_length=100, blank=True, default='')
+
+    port = models.CharField(
+        max_length=100,
+        blank=True,
+        default='',
+        help_text='Port or port range.'
+    )
+
+    direction = models.CharField(max_length=30, blank=True, default='')
+
+    security_controls = models.JSONField(default=dict, blank=True)
+
+    description = models.TextField(blank=True, default='')
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['name', 'id']
+        constraints = [
+            models.CheckConstraint(
+                check=~models.Q(
+                    source_zone=models.F('destination_zone')
+                ),
+                name='ck_conduit_distinct_zones',
+            ),
+        ]
+
+    def __str__(self):
+        return (
+            f'{self.suc.name} / {self.name} '
+            f'({self.source_zone.name} → {self.destination_zone.name})'
+        )

@@ -1,5 +1,6 @@
 from rest_framework import serializers
 from django.contrib.auth.models import User
+from django.db import transaction
 from .models import (
     Checklist, UserProfile, Role, ApprovalStatus, AuthEvent, Company, Site, Zone,
     ChecklistTypeGroup, ChecklistSubtype, ChecklistPhaseTemplate, QuestionTemplate,
@@ -252,13 +253,22 @@ class SiteSerializer(serializers.ModelSerializer):
 
 class CompanySerializer(serializers.ModelSerializer):
     created_by_name = serializers.CharField(source='created_by.username', read_only=True, default='')
-    audit_count     = serializers.SerializerMethodField()
-    sites = SiteSerializer(many=True, read_only=True)
-    
+    audit_count = serializers.SerializerMethodField()
+    # Accept site objects during company create/update. Response includes the
+    # persisted Site rows, including their IDs.
+    sites = serializers.ListField(
+        child=serializers.DictField(), required=False, write_only=True
+    )
+    delete_site_ids = serializers.ListField(
+        child=serializers.IntegerField(min_value=1), required=False, write_only=True
+    )
+
     class Meta:
-        model  = Company
-        fields = ['id', 'name', 'sector', 'contact', 'notes','sites',
-                  'created_by_name', 'created_at', 'audit_count']
+        model = Company
+        fields = [
+            'id', 'name', 'sector', 'contact', 'notes', 'sites',
+            'delete_site_ids', 'created_by_name', 'created_at', 'audit_count',
+        ]
         read_only_fields = ['id', 'created_by_name', 'created_at', 'audit_count']
 
     def get_audit_count(self, obj):
@@ -275,6 +285,78 @@ class CompanySerializer(serializers.ModelSerializer):
         if qs.exists():
             raise serializers.ValidationError('A company with that name already exists.')
         return name
+
+    def validate_sites(self, value):
+        for index, site in enumerate(value):
+            if not isinstance(site, dict):
+                raise serializers.ValidationError(f'Site at index {index} must be an object.')
+            name = (site.get('name') or '').strip()
+            if not name:
+                raise serializers.ValidationError(f'Site at index {index}: name is required.')
+            if len(name) > 200:
+                raise serializers.ValidationError(f'Site at index {index}: name must be at most 200 characters.')
+            site['name'] = name
+            for field, max_length in (('location', 200),):
+                site[field] = (site.get(field) or '').strip()
+                if len(site[field]) > max_length:
+                    raise serializers.ValidationError(f'Site at index {index}: {field} must be at most {max_length} characters.')
+            site['description'] = (site.get('description') or '').strip()
+            if site.get('id') is not None:
+                try:
+                    site['id'] = int(site['id'])
+                except (TypeError, ValueError):
+                    raise serializers.ValidationError(f'Site at index {index}: id must be an integer.')
+        return value
+
+    def _apply_sites(self, company, sites_data, delete_site_ids=None):
+        delete_site_ids = delete_site_ids or []
+        if delete_site_ids:
+            owned_ids = set(company.sites.filter(pk__in=delete_site_ids).values_list('pk', flat=True))
+            if owned_ids != set(delete_site_ids):
+                raise serializers.ValidationError({'delete_site_ids': 'One or more site IDs do not belong to this company.'})
+            company.sites.filter(pk__in=delete_site_ids).delete()
+
+        for site_data in sites_data or []:
+            site_data = dict(site_data)
+            site_id = site_data.pop('id', None)
+            if site_id:
+                site = company.sites.filter(pk=site_id).first()
+                if site is None:
+                    raise serializers.ValidationError({'sites': f'Site ID {site_id} does not belong to this company.'})
+                for field in ('name', 'location', 'description'):
+                    if field in site_data:
+                        setattr(site, field, site_data[field])
+                site.save()
+            else:
+                company.sites.create(
+                    name=site_data.get('name', '').strip(),
+                    location=site_data.get('location', '').strip(),
+                    description=site_data.get('description', '').strip(),
+                )
+
+    @transaction.atomic
+    def create(self, validated_data):
+        sites_data = validated_data.pop('sites', [])
+        validated_data.pop('delete_site_ids', None)
+        company = Company.objects.create(**validated_data)
+        self._apply_sites(company, sites_data)
+        return company
+
+    @transaction.atomic
+    def update(self, instance, validated_data):
+        sites_data = validated_data.pop('sites', None)
+        delete_site_ids = validated_data.pop('delete_site_ids', [])
+        for field, value in validated_data.items():
+            setattr(instance, field, value)
+        instance.save()
+        if sites_data is not None or delete_site_ids:
+            self._apply_sites(instance, sites_data or [], delete_site_ids)
+        return instance
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        data['sites'] = SiteSerializer(instance.sites.all(), many=True).data
+        return data
 
 # ── Zones (Phase 2 SL) ─────────────────────────────────────────────────────────
 

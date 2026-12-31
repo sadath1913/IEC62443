@@ -6,7 +6,7 @@ from django.middleware.csrf import get_token
 from rest_framework import generics, status
 from rest_framework.decorators import api_view, permission_classes, parser_classes
 from rest_framework.parsers import MultiPartParser, FormParser
-from rest_framework.permissions import AllowAny
+from rest_framework.permissions import AllowAny, BasePermission
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -26,7 +26,7 @@ from django.db.models import Q, Count
 import openpyxl
 
 from .models import (
-    Checklist, Role, Company, Site, Zone, ApprovalStatus, AuthEvent,
+    Checklist, Role, Company, Site, System, Asset, SUC, Conduit, Zone, ApprovalStatus, AuthEvent,
     ChecklistTypeGroup, ChecklistSubtype, ChecklistPhaseTemplate, QuestionTemplate,
     Requirement, RequirementMaturity,
     ChecklistFile, EvidenceQuestionMapping,
@@ -40,7 +40,7 @@ from .serializers import (
     SubtypeSerializer, PhaseTemplateSerializer, QuestionTemplateSerializer,
     ChecklistFileSerializer, ChecklistPermissionSerializer, ChecklistRevisionSerializer,
     ChecklistRevisionFeedSerializer, AuditActivitySerializer,
-    CompanySerializer, PasswordPolicySerializer, ZoneSerializer,
+    CompanySerializer, SiteSerializer, PasswordPolicySerializer, ZoneSerializer,
 )
 from .activity import log_activity, audit_snapshot
 from .governance import (ARCHIVED_MESSAGE, LAST_ADMIN_MESSAGE, archived_response,
@@ -328,6 +328,109 @@ class CompanyListCreateView(generics.ListCreateAPIView):
                                'sites': site_snapshot})
 
 
+class IsAdminOrSuperAdmin(BasePermission):
+    """Allow destructive company/site operations to Admins and superusers."""
+
+    def has_permission(self, request, view):
+        user = request.user
+        return bool(
+            user and user.is_authenticated
+            and (user.is_superuser or get_role(user) == Role.ADMIN)
+        )
+
+
+class SiteDetailView(generics.RetrieveUpdateDestroyAPIView):
+    """Retrieve/update a Site, or delete the Site and its owned hierarchy."""
+    serializer_class = SiteSerializer
+
+    def get_queryset(self):
+        return Site.objects.select_related('company').all()
+
+    def get_permissions(self):
+        if self.request.method in ('GET', 'HEAD', 'OPTIONS'):
+            return [CanViewChecklists()]
+        if self.request.method == 'DELETE':
+            return [IsAdminOrSuperAdmin()]
+        return [IsAdminOrAuditor()]
+
+    def perform_update(self, serializer):
+        site = serializer.save()
+        log_activity(
+            self.request.user, AuditActivity.Event.COMPANY_UPDATED,
+            object_type='site', object_id=site.pk,
+            description=f'Site "{site.name}" updated for "{site.company.name}"',
+            metadata={'company_id': site.company_id, 'site_id': site.pk,
+                      'name': site.name, 'location': site.location},
+        )
+
+    def perform_destroy(self, site):
+        """Delete all data scoped to this Site, atomically.
+
+        Archived checklists are permanent; refuse the operation before deleting
+        anything when an archived audit is in the Site's dependency tree.
+        """
+        system_ids = list(System.objects.filter(site=site).values_list('id', flat=True))
+        zone_ids = list(Zone.objects.filter(site=site).values_list('id', flat=True))
+        zone_ids += list(Zone.objects.filter(system_id__in=system_ids)
+                         .exclude(id__in=zone_ids).values_list('id', flat=True))
+        asset_ids = list(Asset.objects.filter(site=site).values_list('id', flat=True))
+        asset_ids += list(Asset.objects.filter(system_id__in=system_ids)
+                          .exclude(id__in=asset_ids).values_list('id', flat=True))
+        asset_ids += list(Asset.objects.filter(zone_id__in=zone_ids)
+                          .exclude(id__in=asset_ids).values_list('id', flat=True))
+        suc_ids = list(SUC.objects.filter(site=site).values_list('id', flat=True))
+        suc_ids += list(SUC.objects.filter(system_id__in=system_ids)
+                        .exclude(id__in=suc_ids).values_list('id', flat=True))
+        suc_ids += list(SUC.objects.filter(zone_id__in=zone_ids)
+                        .exclude(id__in=suc_ids).values_list('id', flat=True))
+        suc_ids += list(SUC.objects.filter(asset_id__in=asset_ids)
+                        .exclude(id__in=suc_ids).values_list('id', flat=True))
+
+        checklist_qs = Checklist.objects.filter(
+            Q(site_record=site) | Q(zone_id__in=zone_ids)
+        ).distinct()
+        archived_ids = list(checklist_qs.filter(is_archived=True).values_list('id', flat=True))
+        if archived_ids:
+            from rest_framework.exceptions import APIException
+            exc = APIException('This Site contains archived audits that cannot be deleted.')
+            exc.status_code = 409
+            raise exc
+
+        snapshot = {
+            'company_id': site.company_id,
+            'company': site.company.name,
+            'site_id': site.pk,
+            'site_name': site.name,
+            'systems': len(system_ids),
+            'zones': len(zone_ids),
+            'assets': len(asset_ids),
+            'sucs': len(suc_ids),
+            'audits': checklist_qs.count(),
+        }
+        site_pk = site.pk
+        with transaction.atomic():
+            # Checklists first because Checklist.zone uses PROTECT.
+            checklist_qs.delete()
+            # Remove conduits tied to site-owned SUCs or affected zones.
+            Conduit.objects.filter(
+                Q(suc_id__in=suc_ids) | Q(source_zone_id__in=zone_ids) |
+                Q(destination_zone_id__in=zone_ids)
+            ).delete()
+            SUC.objects.filter(id__in=suc_ids).delete()
+            Asset.objects.filter(id__in=asset_ids).delete()
+            Zone.objects.filter(id__in=zone_ids).delete()
+            System.objects.filter(id__in=system_ids).delete()
+            site.delete()
+            log_activity(
+                self.request.user, AuditActivity.Event.COMPANY_DELETED,
+                object_type='site', object_id=site_pk,
+                prev_value=snapshot['site_name'],
+                description=(f'Site "{snapshot["site_name"]}" and its related '
+                            f'records deleted from "{snapshot["company"]}"'),
+                metadata=snapshot,
+            )
+
+
 class CompanyDetailView(generics.RetrieveUpdateDestroyAPIView):
     queryset         = Company.objects.all()
     serializer_class = CompanySerializer
@@ -356,27 +459,48 @@ class CompanyDetailView(generics.RetrieveUpdateDestroyAPIView):
                          metadata={'fields': diff})
 
     def perform_destroy(self, instance):
+        # Existing DELETE endpoint is reused. Company.checklists uses SET_NULL,
+        # so explicitly remove audits first; Company-owned assets, sites,
+        # systems, zones and other CASCADE children are then removed by Django.
         snap = {
             'name': instance.name,
             'sector': instance.sector,
             'sites': list(instance.sites.values('id', 'name', 'location')),
+            'audit_count': instance.checklists.count(),
+            'asset_count': instance.assets.count(),
+            'system_count': instance.systems.count(),
+            'zone_count': instance.zones.count(),
         }
         pk = instance.pk
-        instance.delete()
-        log_activity(self.request.user, AuditActivity.Event.COMPANY_DELETED,
-                     object_type='company', object_id=pk, prev_value=snap['name'],
-                     description=f'Company "{snap["name"]}" deleted', metadata=snap)
+        archived_ids = list(instance.checklists.filter(is_archived=True)
+                            .values_list('id', flat=True))
+        if archived_ids:
+            from rest_framework.exceptions import APIException
+            exc = APIException(
+                'This Company contains archived audits that cannot be deleted.'
+            )
+            exc.status_code = 409
+            raise exc
+        with transaction.atomic():
+            instance.checklists.all().delete()
+            instance.delete()
+            log_activity(
+                self.request.user,
+                AuditActivity.Event.COMPANY_DELETED,
+                object_type='company',
+                object_id=pk,
+                prev_value=snap['name'],
+                description=f'Company "{snap["name"]}" and its related records deleted',
+                metadata=snap,
+            )
 
     def get_permissions(self):
         if self.request.method in ('GET', 'HEAD', 'OPTIONS'):
             return [CanViewChecklists()]
         if self.request.method == 'DELETE':
-            # Company deletion is irreversible and reserved for the super
-            # admin. Audits linked to the company are preserved: the
-            # Checklist.company FK is SET_NULL and the legacy client string
-            # keeps the company name, so no audit/evidence/report rows are
-            # ever cascade-deleted here.
-            return [IsSuperAdmin()]
+            # Company deletion is reserved for Admin and Super Admin.
+            # perform_destroy removes the Company's audits and related children.
+            return [IsAdminOrSuperAdmin()]
         return [IsAdminOrAuditor()]
 
 

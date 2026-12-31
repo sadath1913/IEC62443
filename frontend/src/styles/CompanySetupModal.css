@@ -1,134 +1,72 @@
-/* CompanySetupModal.css — scoped styles for the Add Company modal */
-.company-modal-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 1000;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
-  background: rgba(15, 23, 42, .62);
-  backdrop-filter: blur(5px);
-}
-
-.company-modal {
-  width: min(760px, 100%);
-  max-height: min(90vh, 900px);
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  border: 1px solid rgba(148, 163, 184, .28);
-  border-radius: 18px;
-  background: #f8fafc;
-  color: #0f172a;
-  box-shadow: 0 24px 80px rgba(2, 6, 23, .32);
-}
-
-.company-modal-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 20px;
-  padding: 22px 26px;
-  border-bottom: 1px solid #e2e8f0;
-  background: #fff;
-}
-.company-modal-header h2 { margin: 0; font-size: 22px; line-height: 1.3; font-weight: 700; }
-.company-modal-header p { margin: 6px 0 0; color: #64748b; font-size: 13px; }
-.company-modal-close {
-  flex: 0 0 auto; width: 34px; height: 34px; border: 0; border-radius: 9px;
-  background: transparent; color: #64748b; font-size: 26px; line-height: 1; cursor: pointer;
-}
-.company-modal-close:hover { background: #f1f5f9; color: #0f172a; }
-
-.company-modal-body { padding: 22px 26px 24px; overflow-y: auto; display: grid; gap: 18px; }
-.company-picker { position: relative; }
-.company-picker > label, .company-modal-field > label {
-  display: block; margin-bottom: 7px; color: #475569; font-size: 11px; font-weight: 700;
-  letter-spacing: .055em; text-transform: uppercase;
-}
+/* Company setup modal — polished responsive styles */
+.company-modal-overlay { position: fixed; inset: 0; z-index: 1200; display: flex; align-items: center; justify-content: center; padding: 24px; background: rgba(10,16,30,.68); backdrop-filter: blur(7px); }
+.company-modal { width: min(900px,100%); max-height: min(92vh,900px); display: flex; flex-direction: column; overflow: hidden; border: 1px solid rgba(148,163,184,.22); border-radius: 20px; background: #fff; color: #172033; box-shadow: 0 28px 90px rgba(0,0,0,.32); }
+.company-modal-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; padding: 24px 28px 20px; border-bottom: 1px solid #e8edf4; background: linear-gradient(135deg,#f8fbff,#fff); }
+.company-modal-header h2 { margin: 0; font-size: 24px; font-weight: 750; letter-spacing: -.035em; }
+.company-modal-header p { margin: 6px 0 0; color: #64748b; font-size: 13px; line-height: 1.5; }
+.company-modal-close { width: 36px; height: 36px; flex: 0 0 36px; border: 0; border-radius: 10px; color: #64748b; background: #edf2f7; font-size: 24px; line-height: 1; cursor: pointer; }
+.company-modal-close:hover { background: #e2e8f0; color: #0f172a; }
+.company-modal-body { padding: 22px 28px; overflow: auto; }
+.company-picker { position: relative; margin-bottom: 20px; }
+.company-picker > label, .company-modal-field > label { display: block; margin-bottom: 7px; font-size: 12px; font-weight: 700; color: #475569; letter-spacing: .025em; }
 .company-picker-input-wrap { display: flex; position: relative; }
-.company-picker-input-wrap input, .company-modal-field input, .company-modal-field textarea {
-  width: 100%; min-width: 0; border: 1px solid #cbd5e1; border-radius: 10px;
-  background: #fff; color: #0f172a; padding: 11px 13px; font: inherit; font-size: 14px;
-  outline: none; transition: border-color .15s, box-shadow .15s;
-}
-.company-picker-input-wrap input { padding-right: 46px; font-size: 15px; }
-.company-picker-input-wrap input:focus, .company-modal-field input:focus, .company-modal-field textarea:focus {
-  border-color: #6366f1; box-shadow: 0 0 0 3px rgba(99, 102, 241, .13);
-}
-.company-modal-field textarea { resize: vertical; }
-.company-modal-field input:disabled, .company-modal-field textarea:disabled { background: #f1f5f9; color: #64748b; }
-.company-modal-field label span { color: #94a3b8; font-weight: 500; text-transform: none; letter-spacing: 0; }
-.company-picker-arrow {
-  position: absolute; right: 5px; top: 5px; width: 34px; height: 34px; border: 0; border-radius: 8px;
-  color: #64748b; background: #f1f5f9; font-size: 20px; cursor: pointer;
-}
+.company-picker-input-wrap input, .company-modal-field input, .company-modal-field textarea, .company-site-existing-details input, .company-site-existing-details textarea { width: 100%; min-width: 0; border: 1px solid #dbe3ee; border-radius: 10px; padding: 11px 13px; color: #172033; background: #fff; outline: none; font: inherit; font-size: 14px; transition: border-color .15s,box-shadow .15s; }
+.company-picker-input-wrap input { padding-right: 48px; }
+.company-picker-input-wrap input:focus, .company-modal-field input:focus, .company-modal-field textarea:focus, .company-site-existing-details input:focus, .company-site-existing-details textarea:focus { border-color: #6366f1; box-shadow: 0 0 0 3px rgba(99,102,241,.12); }
+.company-picker-arrow { position: absolute; right: 5px; top: 5px; width: 34px; height: 34px; border: 0; border-radius: 8px; background: #f1f5f9; color: #475569; font-size: 20px; cursor: pointer; transition: transform .15s; }
 .company-picker-arrow.is-open { transform: rotate(180deg); }
-.company-picker-menu {
-  position: absolute; z-index: 20; top: calc(100% + 6px); left: 0; right: 0; max-height: 245px;
-  overflow-y: auto; padding: 5px; border: 1px solid #e2e8f0; border-radius: 12px;
-  background: #fff; box-shadow: 0 12px 35px rgba(15, 23, 42, .15);
-}
-.company-picker-option, .company-picker-create {
-  display: flex; flex-direction: column; align-items: flex-start; gap: 3px; width: 100%;
-  padding: 10px 12px; border: 0; border-radius: 8px; text-align: left; cursor: pointer; background: transparent;
-}
+.company-picker-menu { position: absolute; z-index: 20; left: 0; right: 0; top: calc(100% + 6px); max-height: 240px; overflow: auto; padding: 6px; border: 1px solid #e2e8f0; border-radius: 12px; background: #fff; box-shadow: 0 16px 38px rgba(15,23,42,.15); }
+.company-picker-option, .company-picker-create { display: flex; width: 100%; flex-direction: column; align-items: flex-start; gap: 3px; padding: 10px 12px; border: 0; border-radius: 8px; background: transparent; text-align: left; cursor: pointer; }
 .company-picker-option:hover { background: #f1f5f9; }
-.company-picker-option-name { font-size: 14px; font-weight: 600; color: #0f172a; }
-.company-picker-option-meta { font-size: 12px; color: #64748b; }
-.company-picker-create { color: #4f46e5; font-weight: 600; border-top: 1px solid #e2e8f0; border-radius: 0; }
+.company-picker-option-name { color: #172033; font-weight: 650; font-size: 14px; }
+.company-picker-option-meta, .company-picker-empty { color: #64748b; font-size: 12px; }
+.company-picker-empty { padding: 12px; }
+.company-picker-create { color: #4f46e5; font-weight: 650; }
 .company-picker-create:hover { background: #eef2ff; }
-.company-picker-empty { padding: 12px; font-size: 13px; color: #64748b; }
-
-.company-details-panel, .company-sites-panel {
-  padding: 17px 18px; border: 1px solid #e2e8f0; border-radius: 14px; background: #fff;
-}
-.company-section-heading { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 14px; }
-.company-section-heading h3 { margin: 0; font-size: 15px; font-weight: 700; color: #0f172a; }
-.company-section-heading p { margin: 4px 0 0; font-size: 12px; color: #64748b; }
-.company-state-pill { padding: 4px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; }
-.company-state-pill.existing { color: #0369a1; background: #e0f2fe; }
-.company-state-pill.new { color: #4338ca; background: #eef2ff; }
-.company-count { display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 22px; margin-left: 5px; border-radius: 999px; background: #eef2ff; color: #4f46e5; font-size: 11px; }
-.company-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
-.company-modal-field { min-width: 0; margin-bottom: 13px; }
-.company-modal-field:last-child { margin-bottom: 0; }
-.company-add-site-icon {
-  display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px;
-  border: 1px solid #c7d2fe; border-radius: 10px; background: #eef2ff; color: #4f46e5; font-size: 24px; cursor: pointer;
-}
+.company-details-panel, .company-sites-panel { margin-top: 18px; padding: 20px; border: 1px solid #e6ebf2; border-radius: 15px; background: #fbfcfe; }
+.company-section-heading { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 16px; }
+.company-section-heading h3 { margin: 0; color: #172033; font-size: 16px; font-weight: 750; }
+.company-section-heading p { margin: 5px 0 0; color: #64748b; font-size: 12px; }
+.company-state-pill { display: inline-flex; align-items: center; padding: 5px 10px; border-radius: 999px; font-size: 11px; font-weight: 750; }
+.company-state-pill.existing { color: #047857; background: #d1fae5; }
+.company-state-pill.new { color: #4f46e5; background: #e0e7ff; }
+.company-form-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; }
+.company-modal-field { margin-bottom: 14px; }
+.company-modal-field label span { color: #94a3b8; font-weight: 500; }
+.company-modal-field textarea, .company-site-existing-details textarea { resize: vertical; }
+.company-modal-field input:disabled, .company-modal-field textarea:disabled { color: #64748b; background: #f1f5f9; cursor: not-allowed; }
+.company-count { display: inline-flex; margin-left: 5px; padding: 2px 7px; border-radius: 999px; color: #4f46e5; background: #e0e7ff; font-size: 11px; vertical-align: 2px; }
+.company-add-site-icon { width: 36px; height: 36px; border: 1px solid #c7d2fe; border-radius: 10px; color: #4f46e5; background: #eef2ff; font-size: 23px; cursor: pointer; }
 .company-add-site-icon:hover { background: #e0e7ff; }
-.company-sites-empty { margin: 0; padding: 13px; border: 1px dashed #cbd5e1; border-radius: 10px; color: #64748b; font-size: 13px; text-align: center; }
-.company-site-list { display: grid; gap: 8px; margin-bottom: 12px; }
-.company-site-existing { display: flex; gap: 11px; align-items: flex-start; padding: 11px; border: 1px solid #e2e8f0; border-radius: 10px; background: #f8fafc; }
-.company-site-mark { display: flex; align-items: center; justify-content: center; width: 30px; height: 30px; flex: 0 0 auto; border-radius: 8px; background: #e0e7ff; color: #4f46e5; }
-.company-site-existing strong { font-size: 13px; color: #0f172a; }
-.company-site-existing p { margin: 3px 0 0; font-size: 12px; color: #64748b; }
-.company-site-existing small { display: block; margin-top: 4px; font-size: 12px; color: #64748b; }
-.company-site-form-card { margin-top: 12px; padding: 14px; border: 1px solid #c7d2fe; border-radius: 12px; background: #f8faff; }
-.company-site-form-title { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; color: #3730a3; font-size: 13px; }
-.company-site-form-title button { border: 0; background: transparent; color: #64748b; font-size: 21px; cursor: pointer; }
-
-.company-modal-alert { padding: 11px 13px; border-radius: 10px; font-size: 13px; }
-.company-modal-alert.error { border: 1px solid #fecaca; background: #fef2f2; color: #b91c1c; }
-.company-modal-alert.success { border: 1px solid #bbf7d0; background: #f0fdf4; color: #15803d; }
-.company-modal-footer { display: flex; justify-content: flex-end; gap: 10px; padding-top: 15px; border-top: 1px solid #e2e8f0; }
-.company-btn-primary, .company-btn-secondary {
-  border: 0; border-radius: 10px; padding: 10px 16px; font-size: 13px; font-weight: 700; cursor: pointer;
-}
-.company-btn-primary { color: #fff; background: linear-gradient(135deg, #4f46e5, #6366f1); box-shadow: 0 5px 12px rgba(79, 70, 229, .2); }
-.company-btn-primary:hover { filter: brightness(1.04); }
+.company-site-list { display: grid; gap: 10px; }
+.company-site-existing { display: flex; align-items: flex-start; gap: 12px; padding: 14px; border: 1px solid #e2e8f0; border-radius: 12px; background: #fff; }
+.company-site-mark { display: grid; place-items: center; flex: 0 0 34px; height: 34px; border-radius: 9px; color: #4f46e5; background: #eef2ff; font-size: 19px; }
+.company-site-existing-details { flex: 1; min-width: 0; display: grid; gap: 8px; }
+.company-site-existing-details strong { font-size: 14px; color: #172033; }
+.company-site-existing-details p { margin: 0; color: #64748b; font-size: 12px; }
+.company-site-existing-details small { color: #64748b; font-size: 12px; }
+.company-site-delete { align-self: flex-start; padding: 7px 11px; border: 1px solid #fecaca; border-radius: 8px; color: #b91c1c; background: #fff1f2; font-size: 12px; font-weight: 700; cursor: pointer; }
+.company-site-delete:hover { background: #ffe4e6; }
+.company-sites-empty { margin: 0; padding: 20px; border: 1px dashed #cbd5e1; border-radius: 12px; color: #64748b; background: #fff; text-align: center; font-size: 13px; }
+.company-site-form-card { margin-top: 12px; padding: 16px; border: 1px solid #c7d2fe; border-radius: 12px; background: #f8faff; }
+.company-site-form-title { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; color: #3730a3; font-size: 13px; }
+.company-site-form-title button { padding: 5px 9px; border: 1px solid #e2e8f0; border-radius: 7px; color: #64748b; background: #fff; cursor: pointer; }
+.company-modal-alert { margin-top: 16px; padding: 11px 13px; border-radius: 10px; font-size: 13px; }
+.company-modal-alert.error { border: 1px solid #fecaca; color: #b91c1c; background: #fff1f2; }
+.company-modal-alert.success { border: 1px solid #a7f3d0; color: #047857; background: #ecfdf5; }
+.company-modal-footer { display: flex; justify-content: flex-end; gap: 10px; margin: 22px -28px -22px; padding: 16px 28px; border-top: 1px solid #e8edf4; background: #fff; }
+.company-btn-secondary, .company-btn-primary, .company-btn-danger { padding: 10px 16px; border-radius: 10px; font-size: 13px; font-weight: 700; cursor: pointer; }
+.company-btn-secondary { border: 1px solid #dbe3ee; color: #475569; background: #fff; }
+.company-btn-secondary:hover { background: #f8fafc; }
+.company-btn-primary { border: 1px solid #4f46e5; color: #fff; background: #4f46e5; box-shadow: 0 4px 10px rgba(79,70,229,.15); }
+.company-btn-primary:hover { background: #4338ca; }
 .company-btn-primary:disabled { opacity: .55; cursor: not-allowed; }
-.company-btn-secondary { color: #475569; background: #e2e8f0; }
-.company-btn-secondary:hover { background: #cbd5e1; }
-
-@media (max-width: 640px) {
-  .company-modal-overlay { padding: 10px; }
-  .company-modal { max-height: 94vh; border-radius: 14px; }
-  .company-modal-header { padding: 17px; }
-  .company-modal-header h2 { font-size: 19px; }
-  .company-modal-body { padding: 16px; gap: 13px; }
-  .company-form-grid { grid-template-columns: 1fr; gap: 0; }
-  .company-details-panel, .company-sites-panel { padding: 14px; }
-}
+.company-btn-danger { border: 1px solid #b91c1c; color: #fff; background: #b91c1c; }
+.company-btn-danger:hover { background: #991b1b; }
+.company-delete-overlay { position: absolute; inset: 0; z-index: 30; display: grid; place-items: center; padding: 20px; border-radius: 20px; background: rgba(15,23,42,.48); backdrop-filter: blur(3px); }
+.company-delete-dialog { width: min(430px,100%); padding: 25px; border-radius: 17px; background: #fff; color: #172033; text-align: center; box-shadow: 0 20px 60px rgba(0,0,0,.25); }
+.company-delete-icon { display: grid; place-items: center; width: 42px; height: 42px; margin: 0 auto 12px; border-radius: 50%; color: #b91c1c; background: #fee2e2; font-size: 22px; font-weight: 800; }
+.company-delete-dialog h3 { margin: 0; font-size: 18px; font-weight: 800; }
+.company-delete-dialog p { margin: 10px 0 20px; color: #64748b; font-size: 13px; line-height: 1.6; }
+.company-delete-actions { display: flex; justify-content: center; gap: 10px; }
+@media (max-width: 640px) { .company-modal-overlay { padding: 10px; } .company-modal { max-height: 96vh; border-radius: 14px; } .company-modal-header, .company-modal-body { padding: 18px; } .company-modal-footer { margin: 18px -18px -18px; padding: 14px 18px; } .company-form-grid { grid-template-columns: 1fr; gap: 0; } .company-site-existing { flex-wrap: wrap; } .company-site-delete { margin-left: 46px; } }

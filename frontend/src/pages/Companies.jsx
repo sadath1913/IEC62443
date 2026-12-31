@@ -19,7 +19,9 @@ export default function Companies() {
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState('name');
   const [showCompanyModal, setShowCompanyModal] = useState(false);
+  const [editingCompany, setEditingCompany] = useState(null);
   const [expandedCompanyId, setExpandedCompanyId] = useState(null);
+  const [canDelete, setCanDelete] = useState(false);
 
   const loadCompanies = useCallback(async () => {
     setLoading(true);
@@ -37,6 +39,21 @@ export default function Companies() {
   useEffect(() => {
     loadCompanies();
   }, [loadCompanies]);
+
+  // Delete controls are shown only to Admin and Super Admin users.
+  // If role retrieval fails, keep them hidden by default.
+  useEffect(() => {
+    let active = true;
+    api.get('/me/')
+      .then(response => {
+        const user = response.data || {};
+        const role = String(user.role || user.profile?.role || user.user?.role || user.user?.profile?.role || '').toLowerCase();
+        const isSuperAdmin = Boolean(user.is_superuser || user.user?.is_superuser);
+        if (active) setCanDelete(isSuperAdmin || role === 'admin' || role === 'super_admin' || role === 'superadmin');
+      })
+      .catch(() => { if (active) setCanDelete(false); });
+    return () => { active = false; };
+  }, []);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -56,6 +73,32 @@ export default function Companies() {
     setExpandedCompanyId(current => current === companyId ? null : companyId);
   };
 
+  const openAddCompanyModal = () => {
+    setEditingCompany(null);
+    setShowCompanyModal(true);
+  };
+
+  const openEditCompanyModal = company => {
+    setEditingCompany(company);
+    setShowCompanyModal(true);
+  };
+
+  const deleteCompany = async company => {
+    const confirmed = window.confirm(
+      `Delete company "${company.name}" and all related records? This action cannot be undone.`
+    );
+    if (!confirmed) return;
+
+    setError('');
+    try {
+      await api.delete(`/companies/${company.id}/`);
+      setRows(current => current.filter(row => row.id !== company.id));
+      setExpandedCompanyId(current => current === company.id ? null : current);
+    } catch (err) {
+      setError(apiErrMsg(err));
+    }
+  };
+
   return (
     <div className="page">
       <Navbar title="Companies" />
@@ -64,7 +107,7 @@ export default function Companies() {
           <h1 className="page-title">Companies</h1>
           <button
             className="btn btn-primary ml-auto"
-            onClick={() => setShowCompanyModal(true)}
+            onClick={openAddCompanyModal}
           >
             + Add New Company
           </button>
@@ -154,12 +197,14 @@ export default function Companies() {
                             <button className="btn btn-sm" onClick={() => navigate(`/companies/${company.id}/assets`)}>
                               Assets
                             </button>
-                            <button className="btn btn-sm" onClick={() => { /* Edit integration will be added later. */ }}>
+                            <button className="btn btn-sm" onClick={() => openEditCompanyModal(company)}>
                               Edit
                             </button>
-                            <button className="btn btn-sm" onClick={() => { /* Delete integration will be added later. */ }}>
-                              Delete
-                            </button>
+                            {canDelete && (
+                              <button className="btn btn-sm btn-danger" onClick={() => deleteCompany(company)}>
+                                Delete
+                              </button>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -201,8 +246,10 @@ export default function Companies() {
 
       <CompanySetupModal
         open={showCompanyModal}
+        editCompany={editingCompany}
         onClose={() => {
           setShowCompanyModal(false);
+          setEditingCompany(null);
           loadCompanies();
         }}
         onCompanySelected={() => {

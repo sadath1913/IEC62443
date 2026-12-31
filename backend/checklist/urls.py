@@ -71,6 +71,7 @@ urlpatterns = [
     # Companies
     path('companies/',          views.CompanyListCreateView.as_view()),
     path('companies/<int:pk>/', views.CompanyDetailView.as_view()),
+    path('sites/<int:pk>/', views.SiteDetailView.as_view(), name='site-detail'),
 
     # Zones & conduits (Phase 2 SL)
     path('companies/<int:company_id>/zones/', views.ZoneListCreateView.as_view()),
